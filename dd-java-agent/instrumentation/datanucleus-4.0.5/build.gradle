@@ -1,0 +1,80 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  // 2 libraries are instrumented.
+  // Muzzle is tested by keeping one version fixed and modifying the other
+  // Ideally, muzzle would handle this directly and keep both versions in lockstep
+  pass {
+    group = "org.datanucleus"
+    module = "datanucleus-core"
+    versions = "[4.0.5,]"
+    extraDependency "org.datanucleus:datanucleus-api-jdo:4.0.5"
+    extraDependency "org.datanucleus:javax.jdo:3.2.0-m1"
+  }
+
+  pass {
+    group = "org.datanucleus"
+    module = "datanucleus-api-jdo"
+    versions = "[4.0.5,]"
+    extraDependency "org.datanucleus:datanucleus-core:4.0.5"
+    extraDependency "org.datanucleus:javax.jdo:3.2.0-m1"
+  }
+}
+
+def datanucleusVersion = '4.0.5'
+
+def datanucleusEnhancer = configurations.register("datanucleusEnhancer") {
+  canBeConsumed = false
+  canBeResolved = true
+}
+
+// Datanucleus modifies persistable objects with bytecode manipulation
+// The unofficial plugin (org.rm3l.datanucleus-gradle-plugin) doesn't work with our build
+// The enhancement is done manually here for the test classes
+// LatestDepTest can't be used because the enhancer class generates incompatible code
+// Specifically, org.datanucleus.enhancer.Persistable changes package
+tasks.register('enhance') {
+  doLast {
+    def outputUrls = (datanucleusEnhancer.get().files + sourceSets.test.output.classesDirs.files + sourceSets.test.output.resourcesDir)
+      .findAll { it != null }
+      .collect { it.toURI().toURL() } as URL[]
+
+    def testClassloader = new URLClassLoader(outputUrls, Thread.currentThread().getContextClassLoader())
+    try {
+      def enhancerClass = testClassloader.loadClass("org.datanucleus.enhancer.DataNucleusEnhancer")
+      enhancerClass.getConstructor(String, Properties).newInstance("JDO", null).with {
+        setVerbose(true).addPersistenceUnit("testPersistenceUnit")
+        setSystemOut(true)
+        setClassLoader(testClassloader)
+        enhance()
+      }
+    } finally {
+      testClassloader.close()
+    }
+  }
+
+  dependsOn "testClasses"
+}
+
+tasks.withType(Test).configureEach {
+  dependsOn "enhance"
+}
+
+dependencies {
+  compileOnly group: 'org.datanucleus', name: 'datanucleus-core', version: datanucleusVersion
+  compileOnly group: 'org.datanucleus', name: 'datanucleus-api-jdo', version: datanucleusVersion
+  compileOnly group: 'org.datanucleus', name: 'javax.jdo', version: '3.2.0-m1'
+
+  testImplementation project(':dd-java-agent:instrumentation:jdbc')
+  testImplementation group: 'org.datanucleus', name: 'datanucleus-core', version: datanucleusVersion
+  testImplementation group: 'org.datanucleus', name: 'datanucleus-api-jdo', version: datanucleusVersion
+  testImplementation group: 'org.datanucleus', name: 'datanucleus-rdbms', version: datanucleusVersion
+  testImplementation group: 'org.datanucleus', name: 'javax.jdo', version: '3.2.0-m1'
+  testImplementation group: 'com.h2database', name: 'h2', version: '1.3.169'
+
+  add(datanucleusEnhancer.name, "org.datanucleus:datanucleus-core:$datanucleusVersion")
+  add(datanucleusEnhancer.name, "org.datanucleus:datanucleus-api-jdo:$datanucleusVersion")
+  add(datanucleusEnhancer.name, "org.datanucleus:javax.jdo:3.2.0-m1")
+}

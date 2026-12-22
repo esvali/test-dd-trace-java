@@ -1,0 +1,45 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.module.smoke-test'
+  id 'dd-trace-java.testcontainers'
+}
+
+description = 'SpringBoot Spring-Data-Mongo Smoke Tests.'
+
+// The standard spring-boot plugin doesn't play nice with our project
+// so we'll build a fat jar instead
+tasks.named("jar", Jar) {
+  manifest {
+    attributes('Main-Class': 'datadog.smoketest.springboot.SpringbootApplication')
+  }
+}
+
+tasks.named("shadowJar", ShadowJar) {
+  configurations.add(project.configurations.named('runtimeClasspath'))
+}
+
+dependencies {
+  testContainerImage(image('mongo:4.4.29', 'test.mongo.image'))
+
+  implementation group: 'org.springframework.boot', name: 'spring-boot-starter-web', version: '2.4.1'
+  implementation group: 'org.springframework.boot', name: 'spring-boot-starter-data-mongodb', version: '2.4.1'
+
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+  testImplementation group: 'org.testcontainers', name: 'mongodb', version: libs.versions.testcontainers.get()
+}
+
+tasks.withType(Test).configureEach {
+  def shadowTaskRef = tasks.named('shadowJar', ShadowJar)
+  dependsOn shadowTaskRef
+
+  jvmArgumentProviders.add(new CommandLineArgumentProvider() {
+      @Override
+      Iterable<String> asArguments() {
+        return shadowTaskRef.map { ["-Ddatadog.smoketest.springboot.shadowJar.path=${it.archiveFile.get()}"] }.get()
+      }
+    })
+
+  usesService(testcontainersLimit)
+}

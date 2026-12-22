@@ -1,0 +1,117 @@
+plugins {
+  id 'dd-trace-java.instrumentation.testing-framework-tests'
+  id 'dd-trace-java.module.instrumentation'
+}
+
+// JUnit5 5.3.0+ version is needed because of the fix in the TestInheritance test suite names.
+// Previously at that version, the test suite name was the base class.
+def jupiterVersion = '5.3.0'
+def platformVersion = '1.3.0'
+
+muzzle {
+  pass {
+    group = 'org.junit.platform'
+    module = 'junit-platform-launcher'
+    versions = "[$platformVersion,)"
+    assertInverse = true
+    extraDependency "org.junit.jupiter:junit-jupiter-api:$jupiterVersion"
+  }
+  pass {
+    group = 'org.junit.jupiter'
+    module = 'junit-jupiter-api'
+    versions = "[$jupiterVersion,)"
+    assertInverse = true
+    extraDependency "org.junit.platform:junit-platform-launcher:$platformVersion"
+  }
+}
+
+// Keep the released engines off the test runner's own JUnit Platform classpath.
+def legacyPlatformVersions = [platformVersion, '1.4.0', '1.12.2']
+def legacyPlatformTests = tasks.withType(Test).matching { !it.name.toLowerCase(Locale.ROOT).contains('forked') }
+legacyPlatformTests.configureEach {
+  systemProperty 'legacy.junit.platform.versions', legacyPlatformVersions.join(',')
+}
+legacyPlatformVersions.each { version ->
+  def name = "legacyJupiter" + version.replace('.', '')
+  def libraries = configurations.dependencyScope("${name}Dependencies")
+  dependencies.add(libraries.name, "org.junit.platform:junit-platform-console-standalone:$version@jar")
+  def engine = configurations.resolvable(name) {
+    extendsFrom(libraries.get())
+    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME))
+  }
+  def engineFiles = files(engine)
+  legacyPlatformTests.configureEach {
+    inputs.files(engineFiles).withPropertyName(name).withNormalizer(ClasspathNormalizer)
+    jvmArgumentProviders.add({ ["-Dlegacy.junit.platform.$version=" + engineFiles.singleFile] } as CommandLineArgumentProvider)
+  }
+}
+
+addTestSuiteForDir('v513Test', 'test')
+addTestSuiteForDir('latest5Test', 'test')
+addTestSuiteForDir('latestDepTest', 'test')
+
+def v513JupiterVersion = '5.13.0'
+def v513PlatformVersion = '1.13.0'
+
+dependencies {
+  compileOnly group: 'org.junit.platform', name: 'junit-platform-launcher', version: "$platformVersion"
+  compileOnly group: 'org.junit.jupiter', name: 'junit-jupiter-api', version: "$jupiterVersion"
+
+  testImplementation project(':dd-java-agent:agent-ci-visibility:civisibility-instrumentation-test-fixtures')
+
+  testImplementation libs.junit4 // This module still needs JUnit4.
+
+  // versions used below are not the minimum ones that we support,
+  // but the tests need to use them in order to be compliant with Spock 2.x
+  testImplementation group: 'org.junit.platform', name: 'junit-platform-launcher', version: libs.versions.junit.platform.get()
+  testImplementation group: 'org.junit.jupiter', name: 'junit-jupiter-engine', version: libs.versions.junit5.get()
+  testImplementation group: 'org.junit.jupiter', name: 'junit-jupiter-params', version: libs.versions.junit5.get()
+
+  v513TestImplementation group: 'org.junit.platform', name: 'junit-platform-launcher', version: v513PlatformVersion
+  v513TestImplementation group: 'org.junit.jupiter', name: 'junit-jupiter-engine', version: v513JupiterVersion
+  v513TestImplementation group: 'org.junit.jupiter', name: 'junit-jupiter-params', version: v513JupiterVersion
+
+  latest5TestImplementation group: 'org.junit.platform', name: 'junit-platform-launcher', version: '1.+'
+  latest5TestImplementation group: 'org.junit.jupiter', name: 'junit-jupiter-engine', version: '5.+'
+  latest5TestImplementation group: 'org.junit.jupiter', name: 'junit-jupiter-params', version: '5.+'
+
+  latestDepTestImplementation group: 'org.junit.platform', name: 'junit-platform-launcher', version: '+'
+  latestDepTestImplementation group: 'org.junit.jupiter', name: 'junit-jupiter-engine', version: '+'
+  latestDepTestImplementation group: 'org.junit.jupiter', name: 'junit-jupiter-params', version: '+'
+}
+
+// Spock imports a newer JUnit BOM. Exercise the first release that supports withUniqueId.
+configurations.matching { it.name.startsWith('v513Test') }.configureEach {
+  resolutionStrategy.eachDependency {
+    if (requested.group in ['org.junit.jupiter', 'org.junit']) {
+      useVersion v513JupiterVersion
+    } else if (requested.group == 'org.junit.platform') {
+      useVersion v513PlatformVersion
+    }
+  }
+}
+
+configurations.matching { it.name.startsWith('test') }.configureEach {
+  it.resolutionStrategy {
+    force group: 'org.junit.platform', name: 'junit-platform-launcher', version: libs.versions.junit.platform.get()
+    force group: 'org.junit.jupiter', name: 'junit-jupiter-engine', version: libs.versions.junit5.get()
+    force group: 'org.junit.jupiter', name: 'junit-jupiter-params', version: libs.versions.junit5.get()
+  }
+}
+
+// Reject RC (Release Candidate) and M (Milestone) versions for latest5Test and latestDepTest configurations
+configurations.matching { it.name.startsWith('latest5Test') || it.name.startsWith('latestDepTest') }.configureEach {
+  it.resolutionStrategy.componentSelection.all { ComponentSelection selection ->
+    def version = selection.candidate.version
+    if ((selection.candidate.group == 'org.junit.platform' || selection.candidate.group == 'org.junit.jupiter') &&
+      (version.matches('.*-RC.*') || version.matches('.*-M\\d+.*'))) {
+      selection.reject("Skipping pre-release version: ${version}")
+    }
+  }
+}
+
+tasks.named("latestDepTest", Test) {
+  testJvmConstraints {
+    minJavaVersion = JavaVersion.VERSION_17
+  }
+}

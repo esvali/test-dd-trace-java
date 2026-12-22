@@ -1,0 +1,3 @@
+rootProject.name='wildfly-rum-ear-smoketest'
+
+include 'war'

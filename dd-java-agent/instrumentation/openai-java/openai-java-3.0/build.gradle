@@ -1,0 +1,37 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+def minVer = '3.0.1'
+
+muzzle {
+  // OpenAI 5 changes required model getters to return Optional, breaking decorator linkage.
+  pass {
+    group = "com.openai"
+    module = "openai-java"
+    versions = "[$minVer,5.0.0)"
+  }
+}
+
+// TODO APMLP-2192: no latestDepForkedTest until the forked tests set the credentials the latest OpenAI SDK requires
+addTestSuiteForDir('latestDepTest', 'test', false)
+
+dependencies {
+  testImplementation libs.bundles.mockito
+  compileOnly group: 'com.openai', name: 'openai-java', version: minVer
+  implementation project(':internal-api')
+
+  testImplementation group: 'com.openai', name: 'openai-java', version: minVer
+  latestDepTestImplementation 'com.openai:openai-java:4.+'
+
+  testImplementation project(':dd-java-agent:instrumentation:okhttp:okhttp-3.0')
+
+  // Exclude the conflicting dependency to avoid NoSuchFieldError: Class okhttp3.MediaType does not have member field 'okhttp3.MediaType$Companion Companion'
+  configurations.testRuntimeClasspath {
+    exclude group: 'com.datadoghq.okhttp3'
+  }
+  configurations.latestDepTestRuntimeClasspath {
+    exclude group: 'com.datadoghq.okhttp3'
+  }
+}
+

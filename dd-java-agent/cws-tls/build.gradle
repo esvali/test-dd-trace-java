@@ -1,0 +1,28 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import org.apache.maven.model.License
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.version-file'
+  id 'dd-trace-java.module.product-subsystem'
+}
+
+excludedClassesCoverage += ['datadog.cws.erpc.*', 'datadog.cws.tls.*',]
+
+dependencies {
+  implementation libs.jna.core
+
+  implementation project(':internal-api')
+  implementation project(':dd-trace-api')
+
+  testImplementation project(":dd-java-agent:testing")
+}
+
+tasks.named("shadowJar", ShadowJar) {
+  dependencies deps.excludeShared
+
+  // JNA is available in the instrumentation jar.
+  dependencies {
+    exclude(dependency("net.java.dev.jna:jna"))
+  }
+}

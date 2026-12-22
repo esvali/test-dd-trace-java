@@ -1,0 +1,20 @@
+plugins {
+  id 'dd-trace-java.module.smoke-test'
+  id 'dd-trace-java.testcontainers'
+}
+
+dependencies {
+  testContainerImage(image('icr.io/appcafe/websphere-traditional:latest', 'test.websphere.image'))
+
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+  testImplementation libs.testcontainers
+}
+
+testJvmConstraints {
+  // there is no need to run it multiple times since it runs on a container
+  maxJavaVersion = JavaVersion.VERSION_1_8
+}
+
+tasks.withType(Test).configureEach {
+  usesService(testcontainersLimit)
+}

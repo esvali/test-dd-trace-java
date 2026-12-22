@@ -1,0 +1,34 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.module.smoke-test'
+}
+
+description = 'Check fields get injected where expected'
+
+tasks.named("jar", Jar) {
+  manifest {
+    attributes('Main-Class': 'datadog.smoketest.fieldinjection.FieldInjectionApp')
+  }
+}
+
+tasks.named("shadowJar", ShadowJar) {
+  configurations.add(project.configurations.named('runtimeClasspath'))
+}
+
+dependencies {
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+}
+
+tasks.withType(Test).configureEach {
+  dependsOn "shadowJar"
+
+  def shadowJarTask = tasks.named('shadowJar', ShadowJar)
+  jvmArgumentProviders.add(new CommandLineArgumentProvider() {
+      @Override
+      Iterable<String> asArguments() {
+        return shadowJarTask.map { ["-Ddatadog.smoketest.fieldinjection.shadowJar.path=${it.archiveFile.get()}"] }.get()
+      }
+    })
+}

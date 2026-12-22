@@ -1,0 +1,46 @@
+plugins {
+  id 'java-test-fixtures'
+  id 'dd-trace-java.module.internal-library'
+}
+
+testJvmConstraints {
+  // the tests need Java 11 because the JFR writer got compiled with a version
+  // of ByteBuffer.position(int) which is binary incompatible with Java 8 ¯\_(ツ)_/¯
+  minJavaVersion = JavaVersion.VERSION_11
+
+  excludeJdk = ['SEMERU11', 'SEMERU17']
+}
+
+dependencies {
+  api project(':dd-java-agent:agent-profiling:profiling-controller')
+
+  implementation libs.jctools
+  implementation libs.slf4j
+
+  annotationProcessor libs.autoservice.processor
+  compileOnly libs.autoservice.annotation
+
+  testImplementation group: 'org.openjdk.jmc', name: 'flightrecorder.writer', version: '8.1.0'
+  testImplementation libs.bundles.mockito
+  testImplementation libs.bundles.junit5
+}
+
+excludedClassesCoverage += ['com.datadog.profiling.controller.jfr.JdkTypeIDs']
+
+// TODO: Cover these classes, then remove them from the coverage baseline (APMLP-2263)
+excludedClassesBranchCoverage += ['com.datadog.profiling.controller.jfr.JFRAccess']
+excludedClassesInstructionCoverage += [
+  'com.datadog.profiling.controller.jfr.JFRAccess',
+  'com.datadog.profiling.controller.jfr.JFRAccess.1',
+]
+
+
+// Shared JFR implementation. The earliest Java version JFR is working on is Java 8
+tasks.named("compileTestJava", JavaCompile) {
+  // These tests run only on Java 11+, so this can target Java 11 and restore --release.
+  configureCompiler(it, JavaVersion.VERSION_1_8, "Uses jdk.jfr API (Java 11+) at Java 8 bytecode")
+  // Disable '-processing' because some annotations are not claimed.
+  // Disable '-options' because we are compiling for java8 without specifying bootstrap - intentionally.
+  // Disable '-path' because we do not have some of the paths seem to be missing.
+  options.compilerArgs.addAll(['-Xlint:all,-processing,-options,-path'/*, '-Werror'*/])
+}

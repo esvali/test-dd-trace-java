@@ -1,0 +1,91 @@
+import java.util.concurrent.Callable
+import java.util.regex.Pattern
+
+plugins {
+  // Native smoke builds use GraalVM and native tools from the builder environment.
+  id 'dd-trace-java.ci-builder-inputs'
+  id 'dd-trace-java.smoke-test-app'
+  id 'dd-trace-java.module.smoke-test'
+}
+
+description = 'Quarkus Native Smoke Tests.'
+
+dependencies {
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+  testImplementation libs.bundles.jmc
+}
+
+// Quarkus 3.12.1's native-image step requires at least Mandrel/GraalVM 23.1 (JDK 21-based)
+// No `maxJavaVersion` as it currently runs on GraalVM25
+testJvmConstraints {
+  minJavaVersion = JavaVersion.VERSION_21
+  nativeImageCapable = true
+}
+
+// The following makes `quarkusNativeBuild` only run when Gradle is passed `-PtestJvm=graalvm21` or later.
+def testJvm = gradle.startParameter.projectProperties.getOrDefault('testJvm', '')
+def graalvmMatcher = Pattern.compile("graalvm([0-9]+)").matcher(testJvm?.toLowerCase(Locale.ROOT) ?: '')
+def testGraalvmVersion = graalvmMatcher.find() ? Integer.parseInt(graalvmMatcher.group(1)) : -1
+def isSupportedGraalvm = testGraalvmVersion >= 21
+Provider<String> graalvmHome = providers.provider({
+  if (!isSupportedGraalvm) {
+    throw new GradleException("Set -PtestJvm=graalvm<N> (N >= 21) to build the native image for this smoke test.")
+  }
+  getLazyJavaHomeFor(testGraalvmVersion, true).toString()
+} as Callable<String>)
+
+smokeTestApp {
+  gradleApp {
+    taskName = 'quarkusNativeBuild'
+    nestedTasks = ['build']
+    artifactPath = 'quarkus-native-smoketest--runner'
+    sysProperty = 'datadog.smoketest.quarkus.native.executable'
+    buildArguments.addAll(
+      '--max-workers=4',
+      '-Dquarkus.native.enabled=true',
+      '-Dquarkus.package.jar.enabled=false',
+      )
+    environment.put('GRAALVM_HOME', graalvmHome)
+    inputs {
+      property('graalvmRelease', fileContent(graalvmHome, 'release'))
+      property('ciBuilderIdentity', ciBuilderInputs.identity)
+    }
+  }
+  projectJar('apiJar', project(':dd-trace-api'))
+  projectJar('agentJar', project(':dd-java-agent'), 'shadow')
+}
+
+tasks.named('quarkusNativeBuild') {
+  onlyIf("Requires -PtestJvm=graalvm<N> (N >= 21)") { isSupportedGraalvm }
+}
+
+tasks.named('compileTestGroovy', GroovyCompile) {
+  dependsOn 'quarkusNativeBuild'
+  onlyIf { isSupportedGraalvm }
+  outputs.upToDateWhen {
+    !tasks.named('quarkusNativeBuild').get().didWork
+  }
+}
+
+tasks.withType(Test).configureEach {
+  // Skip when no supported GraalVM was selected — `testJvmConstraints` only checks for a
+  // native-image-capable launcher, so a daemon JVM that happens to be GraalVM 21 would
+  // Keep the tests tied to the explicit GraalVM selection used to build the native
+  // executable. Without this, `testJvmConstraints` may allow the `Test` task when the
+  // daemon itself is native-image capable, even though `quarkusNativeBuild` was skipped.
+  onlyIf("Requires -PtestJvm=graalvm<N> (N >= 21)") { isSupportedGraalvm }
+  // The test JVM is only a harness that starts the native executable, so run it with
+  // the default project toolchain instead of the selected GraalVM.
+  javaLauncher = javaToolchains.launcherFor(java.toolchain)
+  jvmArgs "-Ddd.profiling.enabled=true"
+}
+
+spotless {
+  java {
+    target "**/*.java"
+  }
+
+  groovyGradle {
+    target '*.gradle', "**/*.gradle"
+  }
+}

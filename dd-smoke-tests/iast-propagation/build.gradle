@@ -1,0 +1,63 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'java'
+  id 'org.jetbrains.kotlin.jvm'
+  id 'scala'
+  id 'groovy'
+  id 'dd-trace-java.module.smoke-test'
+}
+
+description = 'IAST propagation Smoke Tests.'
+
+kotlin {
+  compilerOptions {
+    jvmTarget = JvmTarget.JVM_1_8
+    apiVersion = KotlinVersion.KOTLIN_1_9
+    languageVersion = KotlinVersion.KOTLIN_1_9
+  }
+}
+
+// The standard spring-boot plugin doesn't play nice with our project
+// so we'll build a fat jar instead
+tasks.named("jar", Jar) {
+  manifest {
+    attributes('Main-Class': 'datadog.smoketest.springboot.SpringbootApplication')
+  }
+}
+
+tasks.named("shadowJar", ShadowJar) {
+  configurations.add(project.configurations.named('runtimeClasspath'))
+}
+
+dependencies {
+  implementation project(':dd-trace-api')
+  implementation group: 'org.springframework.boot', name: 'spring-boot-starter-web', version: '2.5.4'
+  implementation libs.scala213
+  implementation libs.kotlin
+
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+  testImplementation(testFixtures(project(":dd-smoke-tests:iast-util")))
+
+  implementation(libs.bundles.groovy)
+}
+
+tasks.withType(Test).configureEach {
+  def shadowJarTask = tasks.named('shadowJar', ShadowJar)
+  dependsOn shadowJarTask
+  jvmArgumentProviders.add(new CommandLineArgumentProvider() {
+      @Override
+      Iterable<String> asArguments() {
+        return shadowJarTask.map { ["-Ddatadog.smoketest.springboot.shadowJar.path=${it.archiveFile.get()}"] }.get()
+      }
+    })
+}
+
+tasks.withType(ScalaCompile).configureEach {
+  // Scala compilers here can't run on modern JDKs; pinned to JDK 8.
+  // * https://docs.scala-lang.org/overviews/jdk-compatibility/overview.html
+  configureCompiler(it, 8, JavaVersion.VERSION_1_8, "Scala compilers here do not run on modern JDKs")
+}

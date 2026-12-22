@@ -1,0 +1,30 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.testcontainers'
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  testContainerImage(image('mongo:4.4.29', 'test.mongo.image'))
+
+  testImplementation(project(':dd-java-agent:instrumentation:mongo:mongo-common')) {
+    transitive = false
+  }
+  testImplementation(project(':dd-java-agent:instrumentation:mongo:mongo-driver:mongo-driver-3:mongo-driver-3.1')) {
+    transitive = false
+  }
+  testImplementation(project(':dd-java-agent:instrumentation:mongo:mongo-driver:mongo-driver-3:mongo-driver-3.4')) {
+    transitive = false
+  }
+  testImplementation(project(':dd-java-agent:instrumentation:mongo:mongo-driver:mongo-driver-3:mongo-driver-3.6')) {
+    transitive = false
+  }
+
+  testImplementation testFixtures(project(':dd-java-agent:instrumentation:mongo:mongo-common'))
+  testImplementation group: 'org.testcontainers', name: 'mongodb', version: libs.versions.testcontainers.get()
+
+
+  testImplementation group: 'org.mongodb', name: 'mongodb-driver-sync', version: '3.10.0'
+  latestDepTestImplementation group: 'org.mongodb', name: 'mongodb-driver-sync', version: '3.+'
+}

@@ -1,0 +1,23 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.conventions.testing.slf4j-simple'
+}
+
+muzzle {
+  pass {
+    coreJdk('25')
+  }
+}
+
+tracerJava {
+  addSourceSetFor(JavaVersion.VERSION_25)
+}
+
+tasks.named("compileMain_java25Java", JavaCompile) {
+  // This advice is loaded only on Java 25, so a follow-up can target Java 25 and restore --release.
+  configureCompiler(it, JavaVersion.VERSION_1_8, "Uses Foreign Function & Memory API (java.lang.foreign, Java 22+) at Java 8 bytecode")
+}
+
+dependencies {
+  implementation project(':dd-java-agent:instrumentation:datadog:tracing:trace-annotation')
+}

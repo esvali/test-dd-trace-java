@@ -1,0 +1,32 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    group = "org.elasticsearch.client"
+    module = "transport"
+    versions = "[2.0,)"
+    assertInverse = true
+    skipVersions = ["7.11.0", "7.17.8"]
+  }
+  pass {
+    group = "org.elasticsearch"
+    module = "elasticsearch"
+    versions = "[2.0,)"
+    assertInverse = true
+    skipVersions = ["7.11.0", "7.17.8", "8.8.0", "9.3.0"]
+  }
+  pass {
+    name = "async-propagation-suppression"
+    skipFromReport = true
+    group = "org.elasticsearch.client"
+    module = "transport"
+    versions = "7.3.0"
+    skipVersions = ["7.11.0", "7.17.8"]
+  }
+}
+
+dependencies {
+  compileOnly group: 'org.elasticsearch.client', name: 'transport', version: '7.3.0'
+}

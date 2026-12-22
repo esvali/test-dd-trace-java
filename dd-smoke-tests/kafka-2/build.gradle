@@ -1,0 +1,34 @@
+plugins {
+  id 'dd-trace-java.smoke-test-app'
+  id 'dd-trace-java.module.smoke-test'
+  id 'java-test-fixtures'
+}
+
+description = 'Kafka 2.x Smoke Tests.'
+
+smokeTestApp {
+  gradleApp {
+    taskName = 'bootJar'
+    artifactPath = 'libs/kafka-2-smoketest.jar'
+    sysProperty = 'datadog.smoketest.springboot.shadowJar.path'
+  }
+}
+
+dependencies {
+  // Pinned: this version was previously resolved transitively from the Spring Boot BOM in
+  // the outer build. Now that the application is in a nested build, the BOM is no longer
+  // available here.
+  testImplementation('org.springframework.kafka:spring-kafka-test:2.8.11')
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+  testImplementation(testFixtures(project(":dd-smoke-tests:iast-util")))
+}
+
+spotless {
+  java {
+    target "**/*.java"
+  }
+
+  groovyGradle {
+    target '*.gradle', "**/*.gradle"
+  }
+}

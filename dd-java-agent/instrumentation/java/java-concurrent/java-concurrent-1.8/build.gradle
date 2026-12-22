@@ -1,0 +1,27 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    name = 'async-propagation-suppression'
+    coreJdk()
+  }
+}
+
+tasks.named("compileJava") {
+  configureCompiler(it, 8, JavaVersion.VERSION_1_8, "Needs JDK 8 package-private CompletableFuture internals")
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  testImplementation libs.bundles.mockito
+  testImplementation project(':dd-java-agent:instrumentation:datadog:tracing:trace-annotation')
+  testImplementation libs.guava
+  testImplementation group: 'org.apache.tomcat.embed', name: 'tomcat-embed-core', version: '7.0.0'
+  testRuntimeOnly(project(':dd-java-agent:instrumentation:wildfly-9.0'))
+  // Tomcat 10.1.+ seems to require Java 11. Limit to fix build.
+  // TODO: Tomcat 10.0.10 has a copy of the JSR166 ThreadPoolExecutor so it needs special instrumentation
+  latestDepTestImplementation group: 'org.apache.tomcat.embed', name: 'tomcat-embed-core', version: '10.0.8'
+}

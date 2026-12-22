@@ -1,0 +1,36 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+tracerJava {
+  addSourceSetFor(JavaVersion.VERSION_11) {
+    // By default tests with be compiled for `minJavaVersion` version,
+    // but in this case we would like to avoid this since we would like to run with ZULU8
+    applyForTestSources = false
+  }
+}
+
+testJvmConstraints {
+  // Zulu has backported profiling support
+  forceJdk = ['ZULU8']
+}
+
+dependencies {
+  testImplementation libs.forbiddenapis
+  testImplementation libs.bundles.junit5
+  testImplementation libs.bundles.jmc
+  testImplementation libs.commons.math
+  testImplementation libs.bundles.mockito
+}
+
+["compileMain_java11Java", "compileTestJava"].each { name ->
+  tasks.named(name, JavaCompile) {
+    // Do not lift this offset: exception profiling runs on Java 8 distributions that backport JFR.
+    configureCompiler(
+      it,
+      JavaVersion.VERSION_1_8,
+      "Uses public jdk.jfr APIs (Java 11+) at Java 8 bytecode"
+      )
+    it.options.compilerArgs.addAll(['-Xlint:all,-processing,-options,-path'])
+  }
+}

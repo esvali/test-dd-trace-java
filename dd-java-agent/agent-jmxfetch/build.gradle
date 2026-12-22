@@ -1,0 +1,120 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.stream.Collectors
+
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import static java.nio.file.StandardOpenOption.CREATE
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.module.product-subsystem'
+}
+
+// JMXFetch runs in an agent-loaded JVM: it is tested in :dd-java-agent JMXFetchTest
+minimumBranchCoverage = 0.0
+minimumInstructionCoverage = 0.0
+
+dependencies {
+  api('com.datadoghq:jmxfetch:0.52.1') {
+    exclude group: 'org.slf4j', module: 'slf4j-api'
+    exclude group: 'org.slf4j', module: 'slf4j-jdk14'
+    exclude group: 'com.beust', module: 'jcommander'
+    exclude group: 'com.fasterxml.jackson.core', module: 'jackson-core'
+    exclude group: 'com.fasterxml.jackson.jr', module: 'jackson-jr-objects'
+    // we use snakeyaml-engine instead of legacy library
+    exclude group: 'org.yaml', module: 'snakeyaml'
+  }
+  api libs.slf4j
+  api project(':internal-api')
+  api project(':dd-java-agent:agent-bootstrap')
+
+  // JvmOtlpRuntimeMetrics registers JVM runtime instruments directly against the
+  // bootstrap-level OTel metric registry. otel-bootstrap vendors and repackages the
+  // OTel API at build time so this won't conflict with anything in the customer app.
+  compileOnly project(path: ':dd-java-agent:agent-otel:otel-bootstrap', configuration: 'shadow')
+}
+
+tasks.named("shadowJar", ShadowJar) {
+  dependencies deps.excludeShared
+}
+
+tasks.register("submodulesUpdate", Exec) {
+  group = 'Build Setup'
+  description = 'Initializes and updates integrations-core git submodule'
+  commandLine 'git', 'submodule', 'update', '--init', 'integrations-core'
+  def submoduleHead = file("${project.rootDir}/.git/modules/dd-java-agent/agent-jmxfetch/integrations-core/HEAD")
+  if (submoduleHead.exists()) {
+    inputs.file "${project.rootDir}/.git/modules/dd-java-agent/agent-jmxfetch/integrations-core/HEAD"
+  }
+  def integrationsCore = file("$projectDir/integrations-core")
+  outputs.dir integrationsCore
+  if (integrationsCore.list().length == 0) {
+    outputs.upToDateWhen { false }
+  }
+}
+
+abstract class CopyMetricConfigsTask extends DefaultTask {
+  def static final METRICS_FILENAME = 'metrics.yaml'
+  def static final REPORT_LOCATION = 'datadog/trace/agent/jmxfetch/metricconfigs'
+  def static final REPORT_FILENAME = 'metricconfigs.txt'
+
+  @InputDirectory
+  File inputDirectory
+
+  @OutputDirectory
+  File outputDirectory
+
+  @TaskAction
+  def copyMetricConfig() {
+    def configDirectoryPath = createConfigDirectory()
+    def configPaths = Files.find(this.inputDirectory.toPath(), 10, this::checkMetricsFile)
+    .map(p -> copyMetricsFile(configDirectoryPath, p))
+    // Keep the packaged list independent of filesystem traversal order.
+    .sorted()
+    .collect(Collectors.toList())
+    saveConfig(configDirectoryPath.parent, configPaths)
+  }
+
+  def createConfigDirectory() {
+    def configDirectoryPath = this.outputDirectory.toPath().resolve(REPORT_LOCATION)
+    if (!Files.isDirectory(configDirectoryPath)) {
+      Files.createDirectories(configDirectoryPath)
+    }
+    return configDirectoryPath
+  }
+
+  static def saveConfig(java.nio.file.Path reportDirectory, List < String > configPaths) {
+    def reportPath = reportDirectory.resolve(REPORT_FILENAME)
+    Files.write(reportPath, configPaths, CREATE)
+  }
+
+  static def checkMetricsFile(java.nio.file.Path path, BasicFileAttributes attributes) {
+    if (METRICS_FILENAME != path.fileName.toString()) {
+      return false
+    }
+    if (!Files.lines(path).anyMatch(s -> s.contains('jmx_metrics:'))) {
+      return false
+    }
+    return true
+  }
+
+  static def copyMetricsFile(java.nio.file.Path configDirectoryPath, java.nio.file.Path configPath) {
+    def outputFilename = configPath.parent.parent.fileName.toString() + '.yaml'
+    Files.copy(configPath, configDirectoryPath.resolve(outputFilename), REPLACE_EXISTING)
+    return outputFilename
+  }
+}
+
+tasks.register('copyMetricConfigs', CopyMetricConfigsTask) {
+  group = 'Build Setup'
+  description = 'Copy metrics.yaml files from integrations-core into resources'
+  inputDirectory = file("$projectDir/integrations-core")
+  outputDirectory = file("$buildDir/integrations-core-resources")
+}
+
+tasks.named("processResources", ProcessResources) {
+  dependsOn 'copyMetricConfigs'
+  from("$buildDir/integrations-core-resources")
+}

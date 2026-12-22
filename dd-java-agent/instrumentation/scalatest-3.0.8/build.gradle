@@ -1,0 +1,80 @@
+plugins {
+  id 'dd-trace-java.instrumentation.testing-framework-tests'
+  id 'dd-trace-java.module.instrumentation'
+  id 'scala'
+}
+
+muzzle {
+  pass {
+    group = 'org.scalatest'
+    module = 'scalatest_2.12'
+    versions = '[3.0.8,)'
+    extraDependency 'org.scala-lang:scala-library:2.12.15'
+  }
+  pass {
+    group = 'org.scalatest'
+    module = 'scalatest_2.13'
+    versions = '[3.0.8,)'
+    extraDependency 'org.scala-lang:scala-library:2.13.11'
+  }
+  pass {
+    group = 'org.scalatest'
+    module = 'scalatest_3'
+    versions = '[3.2.9,)'
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+addTestSuiteForDir('scala3Test', 'test')
+addTestSuiteExtendingForDir('scala3LatestDepTest', 'scala3Test', 'test')
+
+dependencies {
+  compileOnly group: 'org.scalatest', name: 'scalatest_2.13', version: '3.0.8'
+
+  testImplementation project(':dd-java-agent:agent-ci-visibility:civisibility-instrumentation-test-fixtures')
+
+  testImplementation group: 'org.scala-lang', name: 'scala-library', version: '2.12.15'
+  testImplementation group: 'org.scalatest', name: 'scalatest_2.12', version: '3.1.0'
+  testImplementation group: 'org.scala-sbt', name: 'test-interface', version: '1.0'
+
+  latestDepTestImplementation group: 'org.scalatest', name: 'scalatest_2.12', version: '+'
+
+  scala3TestImplementation libs.scala33
+  scala3TestImplementation group: 'org.scalatest', name: 'scalatest_3', version: '3.2.9'
+
+  scala3LatestDepTestImplementation group: 'org.scalatest', name: 'scalatest_3', version: '+'
+}
+
+[
+  'scala3TestCompileClasspath',
+  'scala3TestRuntimeClasspath',
+  'scala3LatestDepTestCompileClasspath',
+  'scala3LatestDepTestRuntimeClasspath'
+].each { configName ->
+  configurations.named(configName).configure {
+    exclude group: 'org.scalatest', module: 'scalatest_2.12'
+  }
+}
+
+['test', 'latestDepTest', 'scala3Test', 'scala3LatestDepTest'].each { suiteName ->
+  def suite = sourceSets.named(suiteName)
+  tasks.named(sourceSets.getByName(suiteName).getCompileTaskName('groovy'), GroovyCompile) {
+    dependsOn sourceSets.getByName(suiteName).getCompileTaskName('scala')
+    classpath += files(suite.flatMap { it.scala.destinationDirectory })
+  }
+}
+
+tasks.withType(ScalaCompile).configureEach {
+  // Scala compilers here can't run on modern JDKs; pinned to JDK 8.
+  // * https://docs.scala-lang.org/overviews/jdk-compatibility/overview.html
+  configureCompiler(it, 8, JavaVersion.VERSION_1_8, "Scala compilers here do not run on modern JDKs")
+}
+
+configurations.configureEach {
+  resolutionStrategy.componentSelection.all { ComponentSelection selection ->
+    def version = selection.candidate.version.toLowerCase()
+    if (version.contains('alpha') || version.contains('beta')) {
+      reject("Early Access Version: ${selection.candidate.version}")
+    }
+  }
+}

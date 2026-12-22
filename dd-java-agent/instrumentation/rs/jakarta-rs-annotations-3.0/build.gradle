@@ -1,0 +1,44 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    group = "jakarta.ws.rs"
+    module = "jakarta.ws.rs-api"
+    versions = "[3.0.0,]"
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+addTestSuiteExtendingForDir('latestDepJava11Test', 'latestDepTest', 'test')
+
+tasks.named("compileLatestDepJava11TestJava", JavaCompile) {
+  configureCompiler(it, JavaVersion.VERSION_11)
+}
+
+tasks.named("compileLatestDepJava11TestGroovy", GroovyCompile) {
+  configureCompiler(it, JavaVersion.VERSION_11)
+}
+
+tasks.named("latestDepJava11Test", Test) {
+  testJvmConstraints {
+    minJavaVersion = JavaVersion.VERSION_11
+  }
+}
+
+dependencies {
+  compileOnly group: 'jakarta.ws.rs', name: 'jakarta.ws.rs-api', version: '3.0.0'
+
+  testImplementation libs.bundles.mockito
+
+  testImplementation project(':dd-java-agent:instrumentation:servlet:javax-servlet:javax-servlet-3.0')
+  testImplementation group: 'jakarta.ws.rs', name: 'jakarta.ws.rs-api', version: '3.0.0'
+  testImplementation group: 'jakarta.xml.bind', name: 'jakarta.xml.bind-api', version: '3.0.0'
+
+  latestDepTestImplementation group: 'jakarta.ws.rs', name: 'jakarta.ws.rs-api', version: '3.0.+'
+  latestDepTestImplementation group: 'jakarta.xml.bind', name: 'jakarta.xml.bind-api', version: '3.0.+'
+
+  latestDepJava11TestImplementation group: 'jakarta.ws.rs', name: 'jakarta.ws.rs-api', version: '3.+'
+  latestDepJava11TestImplementation group: 'jakarta.xml.bind', name: 'jakarta.xml.bind-api', version: '3.+'
+}

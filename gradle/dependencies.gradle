@@ -1,0 +1,127 @@
+final class CachedData {
+  static deps = [
+    // Shared between appsec, agent tooling, iast, instrumentation, JMXFetch, profiling, and ci-visibility
+    // Set in a non-static context to use lib catalog
+    shared               : [],
+
+    // Inverse of "shared".  These exclude directives are part of shadowJar's DSL
+    // which is similar but not exactly the same as the regular gradle dependency{} block
+    // Also, transitive dependencies have to be explicitly listed
+    // Can't use shadow's Action<DependencyFilter> because dependencies.gradle is used in
+    // projects that don't have this plugin (e.g. the other unrelated declarations)
+    excludeShared        : new Action<Object>() {
+      @Override
+      void execute(Object filter) {
+        // projects bundled with shared or on bootstrap
+        filter.exclude(filter.project(':dd-java-agent:agent-bootstrap'))
+        filter.exclude(filter.project(':dd-java-agent:agent-debugger:debugger-bootstrap'))
+        filter.exclude(filter.project(':dd-java-agent:agent-logging'))
+        filter.exclude(filter.project(':dd-trace-api'))
+        filter.exclude(filter.project(':internal-api'))
+        filter.exclude(filter.project(':internal-api:internal-api-common'))
+        filter.exclude(filter.project(':internal-api:internal-api-8'))
+        filter.exclude(filter.project(':internal-api:internal-api-9'))
+        filter.exclude(filter.project(':communication'))
+        filter.exclude(filter.project(':components:context'))
+        filter.exclude(filter.project(':components:environment'))
+        filter.exclude(filter.project(':components:json'))
+        filter.exclude(filter.project(':components:collections'))
+        filter.exclude(filter.project(':components:function'))
+        filter.exclude(filter.project(':components:strings'))
+        filter.exclude(filter.project(':products:feature-flagging:feature-flagging-bootstrap'))
+        filter.exclude(filter.project(':products:metrics:metrics-agent'))
+        filter.exclude(filter.project(':products:metrics:metrics-api'))
+        filter.exclude(filter.project(':products:metrics:metrics-lib'))
+        filter.exclude(filter.project(':remote-config:remote-config-api'))
+        filter.exclude(filter.project(':remote-config:remote-config-core'))
+        filter.exclude(filter.project(':telemetry'))
+        filter.exclude(filter.project(':utils:config-utils'))
+        filter.exclude(filter.project(':utils:container-utils'))
+        filter.exclude(filter.project(':utils:filesystem-utils'))
+        filter.exclude(filter.project(':utils:queue-utils'))
+        filter.exclude(filter.project(':utils:socket-utils'))
+        filter.exclude(filter.project(':utils:time-utils'))
+        filter.exclude(filter.project(':utils:logging-utils'))
+        filter.exclude(filter.project(':utils:version-utils'))
+        filter.exclude(filter.project(':dd-java-agent:agent-crashtracking'))
+        filter.exclude(filter.project(':dd-java-agent:ddprof-lib'))
+        filter.exclude(filter.dependency('org.slf4j:.*:.*'))
+        filter.exclude(filter.dependency('.*:dd-instrument-java:.*'))
+
+        // okhttp and its transitives (both fork and non-fork)
+        filter.exclude(filter.dependency('com.datadoghq.okhttp3:okhttp'))
+        filter.exclude(filter.dependency('com.squareup.okhttp3:okhttp'))
+        filter.exclude(filter.dependency('com.datadoghq.okio:okio'))
+        filter.exclude(filter.dependency('com.squareup.okio:okio'))
+        filter.exclude(filter.dependency('at.yawk.lz4:lz4-java'))
+        filter.exclude(filter.dependency('io.airlift:aircompressor'))
+
+        // dogstatsd and its transitives
+        filter.exclude(filter.dependency('com.datadoghq:java-dogstatsd-client'))
+        filter.exclude(filter.dependency('com.github.jnr:.*:.*'))
+        filter.exclude(filter.dependency('org.ow2.asm:.*:.*'))
+
+        // sketches-java used by dd-trace-core (DataStreams) and metrics
+        filter.exclude(filter.dependency('com.datadoghq:sketches-java'))
+
+        // javac plugin client
+        filter.exclude(filter.dependency('com.datadoghq:dd-javac-plugin-client'))
+
+        // moshi and its transitives
+        filter.exclude(filter.dependency('com.squareup.moshi:.*:.*'))
+
+        // jctools and its transitives
+        filter.exclude(filter.dependency('org.jctools:.*:.*'))
+
+        // cafe_crypto and its transitives
+        filter.exclude(filter.dependency('cafe.cryptography:.*:.*'))
+
+        // snakeyaml-engine and its transitives
+        filter.exclude(filter.dependency('org.snakeyaml:snakeyaml-engine'))
+
+        // re2j and its transitives
+        filter.exclude(filter.dependency('com.google.re2j:re2j'))
+      }
+    }
+  ]
+}
+
+// The upstream `org.lz4:lz4-java` project is no longer maintained (see https://github.com/lz4/lz4-java),
+// so we depend on the community fork `at.yawk.lz4:lz4-java`. The fork advertises itself as a drop-in replacement
+// via Gradle capabilities (see https://docs.gradle.org/current/userguide/component_capabilities.html).
+// This rule resolves conflicts by selecting the highest version.
+configurations.configureEach {
+  resolutionStrategy.capabilitiesResolution.withCapability('org.lz4:lz4-java') {
+    selectHighestVersion()
+  }
+}
+
+// JNR must use our controlled ASM version, matching the core embedded in dd-instrument-java.
+// The following edits JNR-FFI's dependency metadata before resolution to remove ASM.
+dependencies.components.withModule('com.github.jnr:jnr-ffi') {
+  allVariants {
+    withDependencies {
+      removeAll { it.group == 'org.ow2.asm' }
+    }
+  }
+}
+
+CachedData.deps.shared = [
+  // Force specific version of okio required by com.squareup.moshi:moshi
+  // When all of the dependencies are declared in dd-trace-core, moshi overrides the okhttp's
+  // transitive dependency.  Since okhttp is declared here and moshi is not, this lead to an incompatible version
+  // TODO: Consider migrating away from Moshi, Okio, etc. to more modern JSON libraries with better (de)serialization support
+  libs.datadog.okio,
+  libs.datadog.okhttp,
+  libs.dogstatsd,
+  libs.jnr.unixsocket,
+  libs.moshi,
+  libs.jctools,
+  libs.lz4,
+  libs.aircompressor,
+  libs.re2j
+]
+
+ext {
+  deps = CachedData.deps
+}

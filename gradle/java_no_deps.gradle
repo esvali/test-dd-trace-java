@@ -1,0 +1,438 @@
+import datadog.gradle.plugin.testJvmConstraints.TestJvmConstraintsExtension
+import datadog.gradle.plugin.testJvmConstraints.ProvideJvmArgsOnJvmLauncherVersion
+import groovy.transform.CompileStatic
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
+
+import java.nio.file.Files
+import java.nio.file.LinkOption
+
+apply plugin: 'java-library'
+apply plugin: 'dd-trace-java.configure-tests'
+apply plugin: 'dd-trace-java.conventions.forbidden-apis'
+apply plugin: 'dd-trace-java.conventions.spotbugs'
+
+apply from: "$rootDir/gradle/spotless.gradle"
+apply from: "$rootDir/gradle/repositories.gradle"
+
+// Glue code for Groovy DSL.
+// TODO this extension need to go away once we move to convention plugins
+ext.configureCompiler = this.&configureCompiler
+
+@CompileStatic
+interface TracerSourceSetConfig {
+  /**
+   * Additional sourceSet output is added as `compileOnly` rather than `implementation`.
+   *
+   * This is useful to avoid some classes to be added to add classes to the wrong jar prefix.
+   */
+  Property<Boolean> getCompileOnly()
+
+  /**
+   * Whether to apply or not the JavaVersion to tests sources, default to `true`.
+   *
+   * In some cases we would like to avoid setting java version to for tests.
+   * For example we would like to be able to run profiling tests with `ZULU8`,
+   * but we cannot run it with other JDK8 implementations at the moment
+   */
+  Property<Boolean> getApplyForTestSources()
+}
+
+@CompileStatic
+class TracerJavaExtension {
+  public static String NAME = "tracerJava"
+  private ObjectFactory objects
+  private Project project
+
+  TracerJavaExtension(ObjectFactory objects, ProviderFactory providers, Project project) {
+    this.project = project
+    this.objects = objects
+  }
+
+  /**
+   * Same as [addSourceSetFor] used for compatibility when used in kotlin scripts within `withGroovyBuilder`.
+   *
+   * Once moved to convention plugins this can go away.
+   *
+   * @param javaVersion The wanted java version for these source.
+   * @param sourceSetOptions
+   */
+  def addSourceSetFor(JavaVersion javaVersion, Map<String, Boolean> sourceSetOptions) {
+    addSourceSetFor(javaVersion) {
+      it.compileOnly.set(sourceSetOptions.getOrDefault('compileOnly', false))
+      it.applyForTestSources.set(sourceSetOptions.getOrDefault('applyForTestSources', true))
+    }
+  }
+
+  /**
+   * Adds the source set `src/main/javaXX`, configures its compilation and its test jvm constraints.
+   *
+   * @param javaVersion The wanted java version for these source.
+   * @param sourceSetConfigurer Options for this source set.
+   */
+  def addSourceSetFor(JavaVersion javaVersion, Action<? super TracerSourceSetConfig> sourceSetConfigurer = null) {
+    def sourceSetConfig = objects.newInstance(TracerSourceSetConfig)
+    if (sourceSetConfigurer != null) {
+      sourceSetConfigurer.execute(sourceSetConfig)
+    }
+    project.extensions.getByType(TestJvmConstraintsExtension).minJavaVersion.set(javaVersion)
+
+    def version = javaVersion
+    def name = "java${version.majorVersion}"
+    def sourceSets = project.extensions.getByType(SourceSetContainer)
+
+    def mainForJavaVersionSourceSet = sourceSets.create("${SourceSet.MAIN_SOURCE_SET_NAME}_$name") {
+      (it as SourceSet).java.srcDirs = ["${project.projectDir}/src/${SourceSet.MAIN_SOURCE_SET_NAME}/$name"]
+    }
+
+    // TODO Make 'configureCompiler' a general utility method
+    def configureCompilerCl = project.extensions.getByType(ExtraPropertiesExtension).get("configureCompiler") as Closure
+    project.tasks.named(mainForJavaVersionSourceSet.compileJavaTaskName, JavaCompile) {
+      configureCompilerCl.call(it, version)
+    }
+
+    if (sourceSetConfig.applyForTestSources.orElse(true)) {
+      // configures all test tasks
+      project.tasks.withType(JavaCompile).configureEach {
+        if (it.name.toLowerCase().contains("test")) {
+          configureCompilerCl.call(it, version)
+        }
+      }
+    }
+
+    if (sourceSetConfig.compileOnly.orElse(false).get()) {
+      // The ":utils:socket-utils" is only set to `compileOnly` because the `implementation` dependency
+      // adds Java17 classes to all jar prefixes, which is incorrect for this project.
+      // This causes the AgentJarIndex to search for other non-Java17 classes in the wrong prefix
+      // location and to fail to resolve class names.
+      project.dependencies.add("compileOnly", mainForJavaVersionSourceSet.output)
+    } else {
+      // Wire this additional source-set into this project without publishing its raw output
+      // (handled by the jar configuration). The following
+      //
+      // * make this additional source-set's _compile classpath_ visible to **main compilation** through `compileOnly`
+      // * make this additional source-set's _compiled output_ visible to **main compilation** through `compileOnly`
+      // * make this additional source-set's _compiled output_ visible to tests through `testImplementation`
+      //
+      // The jar task produces the artifact that consumer wants to see, and it is configured
+      // below to add classes of this additional source-set.
+      //
+      // NOTE:
+      // We don't want to add this source-set's output to the `implementation` configuration!
+      // Otherwise this additional source-set output directory (where classes are) would end up
+      // being published as a runtime dependency through `runtimeElements`.
+      // The `runtimeElements` configuration publishes the jar artifact by default ; thus
+      // `runtimeElements` would have both the jar, and the added output folder.
+      // In short this makes classes of this extra source-set in both the jar and the directory.
+      project.dependencies.add("compileOnly", project.files(mainForJavaVersionSourceSet.compileClasspath))
+      project.dependencies.add("compileOnly", mainForJavaVersionSourceSet.output)
+      project.dependencies.add("testImplementation", mainForJavaVersionSourceSet.output)
+    }
+
+    project.tasks.named("jar", Jar) {
+      it.from(mainForJavaVersionSourceSet.output)
+    }
+  }
+}
+
+def tracerJavaExtension = extensions.create(TracerJavaExtension.NAME, TracerJavaExtension, objects, providers, project)
+
+abstract class TestcontainersLimitService implements BuildService<BuildServiceParameters.None> {
+}
+
+ext.testcontainersLimit = gradle.sharedServices.registerIfAbsent("testcontainersLimit", TestcontainersLimitService) {
+  maxParallelUsages = project.findProperty("testcontainers.max.parallel.usages").toInteger()
+}
+
+// testRuntimeActivation is registered in individual module build files after this convention is
+// applied, so tasks.named() won't work here — use a lazy hook that intercepts it on registration.
+tasks.withType(Test).configureEach {
+  if (name == 'testRuntimeActivation') {
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+  }
+}
+
+def applyCodeCoverage = !(
+  project.path.startsWith(":dd-smoke-tests") ||
+  project.path == ":dd-java-agent" ||
+  project.path == ":dd-java-agent:load-generator" ||
+  project.path.startsWith(":dd-java-agent:benchmark") ||
+  project.path.startsWith(":dd-java-agent:instrumentation") ||
+  project.path.startsWith(":dd-java-agent:appsec:weblog:"))
+
+// https://stackoverflow.com/questions/42501869/gradle-skip-jacoco-during-test
+// https://poetengineer.postach.io/post/how-to-conditionally-enable-disable-jacoco-in-gradle-build
+if (applyCodeCoverage) {
+  apply from: "$rootDir/gradle/jacoco.gradle"
+}
+
+java {
+  // Our minimum target
+  sourceCompatibility = JavaVersion.VERSION_1_8
+  targetCompatibility = JavaVersion.VERSION_1_8
+
+  // See https://docs.gradle.org/current/userguide/upgrading_version_5.html, Automatic target JVM version
+  disableAutoTargetJvm()
+  withJavadocJar()
+  withSourcesJar()
+}
+
+tasks.named("jar", Jar) {
+  /**
+   Make Jar build fail on duplicate files
+   By default Gradle Jar task can put multiple files with the same name
+   into a Jar. This may lead to confusion. For example if auto-service
+   annotation processing creates files with same name in `scala` and
+   `java` directory this would result in Jar having two files with the
+   same name in it. Which in turn would result in only one of those
+   files being actually considered when that Jar is used leading to very
+   confusing failures.
+   Instead we should 'fail early' and avoid building such Jars.
+   */
+  duplicatesStrategy = DuplicatesStrategy.FAIL
+
+  manifest {
+    attributes(
+      "Implementation-Title": project.name,
+      "Implementation-Version": project.version,
+      "Implementation-Vendor": "Datadog",
+      "Implementation-URL": "https://github.com/datadog/dd-trace-java",
+      )
+  }
+}
+
+tasks.withType(Javadoc).configureEach {
+  options.encoding = "utf-8"
+  options.docEncoding = "utf-8"
+  options.charSet = "utf-8"
+
+  options.addStringOption('Xdoclint:none', '-quiet')
+}
+
+tasks.named("javadoc", Javadoc) {
+  javadocTool = javaToolchains.javadocToolFor {
+    languageVersion = JavaLanguageVersion.of(8)
+  }
+  source = sourceSets.main.java
+  classpath = configurations.compileClasspath
+
+  options {
+    setMemberLevel(JavadocMemberLevel.PUBLIC)
+    setAuthor(true)
+
+    links = ["https://docs.oracle.com/javase/8/docs/api/"]
+    source = 8
+  }
+}
+
+ext.conditionalJvmArgs = (Test testTask, JavaVersion applyFromVersion, List<String> jvmArgsToApply, Provider<Boolean> additionalCondition = null) -> {
+  testTask.jvmArgumentProviders.add(new ProvideJvmArgsOnJvmLauncherVersion(
+  testTask,
+  applyFromVersion,
+  jvmArgsToApply,
+  additionalCondition ?: testTask.project.providers.provider {
+    true
+  }
+  ))
+}
+
+// TODO move to test-suites config ?
+tasks.withType(Test).configureEach {
+  Test testTask ->
+  if (configurations.hasProperty("latestDepTestRuntimeClasspath")) {
+    doFirst {
+      def testArtifacts = configurations.testRuntimeClasspath.resolvedConfiguration.resolvedArtifacts
+      def latestTestArtifacts = configurations.latestDepTestRuntimeClasspath.resolvedConfiguration.resolvedArtifacts
+      assert testArtifacts != latestTestArtifacts: "latestDepTest dependencies are identical to test"
+    }
+  }
+}
+
+
+tasks.withType(JavaCompile).configureEach {
+  options.forkOptions.memoryMaximumSize = "256M"
+}
+
+tasks.withType(GroovyCompile).configureEach {
+  it.options.forkOptions.memoryMaximumSize = "256M"
+}
+
+tasks.withType(ScalaCompile).configureEach {
+  options.forkOptions.memoryMaximumSize = "256M"
+}
+
+project.pluginManager.withPlugin('kotlin') {
+  ['compileKotlin', 'compileTestKotlin'].each {
+    name ->
+    tasks.named(name) {
+      kotlinDaemonJvmArguments = ["-Xmx256m", "-XX:+UseParallelGC"]
+    }
+  }
+}
+
+tasks.withType(JavaExec).configureEach {
+  if (!it.maxHeapSize) {
+    it.maxHeapSize = '256M'
+  }
+}
+
+// For reproducible builds
+tasks.withType(AbstractArchiveTask).configureEach {
+  preserveFileTimestamps = false
+  reproducibleFileOrder = true
+}
+
+project.pluginManager.withPlugin('com.gradleup.shadow') {
+  // Remove the no-deps jar from the archives to prevent publication
+  // Also removes other distribution types (zip, tar etc.), only affects project in dd-smoke-tests
+  configurations {
+    named("archives") {
+      outgoing.artifacts.clear()
+      outgoing.artifact(project.tasks.named("shadowJar"))
+    }
+  }
+}
+
+if (project.hasProperty("removeJarVersionNumbers") && project.findProperty("removeJarVersionNumbers").asBoolean()) {
+  tasks.withType(AbstractArchiveTask).configureEach {
+    archiveVersion.unsetConvention()
+    archiveVersion.set(null)
+  }
+}
+
+/** Configures compilation with the Gradle daemon's Java version. */
+def configureCompiler(AbstractCompile it, JavaVersion bytecodeVersion, String unsetReleaseFlagReason = null) {
+  configureCompiler(it, JavaLanguageVersion.current().asInt(), bytecodeVersion, unsetReleaseFlagReason)
+}
+
+/**
+ * Customize the compiler config.
+ * Adapts depending on the compile task type (java, groovy, scala covered).
+ * For java changes the compiler from the toolchain, and adapts its configuration.
+ *
+ * For Groovy and Scala compile tasks only sets the launcher.
+ *
+ * NOTE: This function is exposed via a closure
+ *
+ * @param toolchainVersion is the JDK that runs `javac`.
+ * @param bytecodeVersion is the version of emitted bytecode.
+ * @param unsetReleaseFlagReason If not blank, `--release` option will not be applied.
+ */
+def configureCompiler(AbstractCompile it, int toolchainVersion, JavaVersion bytecodeVersion, String unsetReleaseFlagReason = null) {
+  boolean unsetReleaseFlag = unsetReleaseFlagReason != null && !unsetReleaseFlagReason.trim().isEmpty()
+  def daemonVersion = JavaLanguageVersion.current().asInt()
+  if (toolchainVersion != daemonVersion && !unsetReleaseFlag) {
+    throw new GradleException("$it.path uses Java $toolchainVersion instead of the Gradle daemon's Java $daemonVersion without an unsetReleaseFlagReason")
+  }
+
+  Provider<JavaCompiler> compiler = javaToolchains.compilerFor {
+    languageVersion = JavaLanguageVersion.of(toolchainVersion)
+  }
+
+  Provider<JavaLauncher> launcher = javaToolchains.launcherFor {
+    languageVersion = JavaLanguageVersion.of(toolchainVersion)
+  }
+  int targetMajor = Integer.parseInt(bytecodeVersion.majorVersion)
+  try {
+    if (it instanceof JavaCompile) {
+      JavaCompile jc = (JavaCompile) it
+      jc.javaCompiler = compiler
+      jc.sourceCompatibility = bytecodeVersion
+      jc.targetCompatibility = bytecodeVersion
+
+      if (unsetReleaseFlag) {
+        jc.options.release = null
+        logger.info("Not using '--release' because: {}", unsetReleaseFlagReason)
+
+        if (toolchainVersion > targetMajor) {
+          // A newer compiler warns that the older -source/-target is obsolete; silence it.
+          if (!jc.options.compilerArgs.contains('-Xlint:-options')) {
+            jc.options.compilerArgs.add('-Xlint:-options')
+          }
+        }
+      } else {
+        jc.options.release = targetMajor
+        if (!jc.options.compilerArgs.contains('-Xlint:-options')) {
+          jc.options.compilerArgs.add('-Xlint:-options')
+        }
+      }
+    } else if (it instanceof GroovyCompile) {
+      GroovyCompile gc = (GroovyCompile) it
+      gc.javaLauncher = launcher
+      it.sourceCompatibility = bytecodeVersion
+      it.targetCompatibility = bytecodeVersion
+    } else if (it instanceof ScalaCompile) {
+      ScalaCompile sc = (ScalaCompile) it
+      sc.javaLauncher = launcher
+    } else {
+      throw new GradleException("Unsupported compile type: ${it.getClass()}")
+    }
+  } catch (NoSuchElementException ignored) {
+    throw new GradleException("Unable to find compiler for Java $toolchainVersion. Have you set JAVA_${toolchainVersion}_HOME?")
+  }
+}
+
+// Apply the default compiler config to every Java/Groovy compile task.
+// Registered here (during `apply from`), so any module-level `configureCompiler(...)` override this.
+// `configureCompiler` is idempotent, so the double pass is safe.
+// Scala is left out on purpose: scalac always forks a Zinc worker and is configured explicitly per module.
+tasks.withType(JavaCompile).configureEach {
+  configureCompiler(it, JavaVersion.VERSION_1_8)
+}
+tasks.withType(GroovyCompile).configureEach {
+  configureCompiler(it, JavaVersion.VERSION_1_8)
+}
+
+ext.getJavaLauncherFor = (int javaVersionInteger) -> {
+  def launcher = javaToolchains.launcherFor {
+    languageVersion = JavaLanguageVersion.of(javaVersionInteger)
+  }
+  if (!launcher.present) {
+    throw new GradleException("Unable to find launcher for Java $javaVersionInteger. Have you set JAVA_${javaVersionInteger}_HOME?")
+  }
+  return launcher
+} as Closure<Provider<JavaLauncher>>
+
+ext.getLazyJavaHomeFor = (int javaVersionInteger, boolean hasNativeImage = false) -> {
+  def launcher = javaToolchains.launcherFor {
+    languageVersion = JavaLanguageVersion.of(javaVersionInteger)
+    nativeImageCapable = hasNativeImage
+  }.map {
+    if (hasNativeImage) {
+      // 🤦‍♂️ Fix https://github.com/gradle/gradle/issues/28583
+      // Extraction doesn't handle symlinks properly for GraalVM native-image
+      // this ensures 'bin/native-image' points to 'lib/svm/bin/native-image'
+      def target = it.metadata.installationPath.asFile.toPath().resolve("bin").resolve("native-image")
+      def expectedSrc = it.metadata.installationPath.asFile.toPath().resolve("lib/svm/bin").resolve("native-image")
+
+      if (!Files.isRegularFile(expectedSrc, LinkOption.NOFOLLOW_LINKS)) {
+        logger.info("[getLazyJavaHomeFor] Skipping fix symlink, '{}' is not a regular file)", expectedSrc)
+        return it
+      }
+      if (Files.isSymbolicLink(target) || Files.size(target) > 0) {
+        logger.info("[getLazyJavaHomeFor] Skipping fix symlink, '{}' is already symbolic or its size is greater than 0)", target)
+        return it
+      }
+      logger.warn("[getLazyJavaHomeFor] fixing symbolic link '{}' -> '{}', see https://github.com/gradle/gradle/issues/28583", target, expectedSrc)
+      Files.delete(target)
+      Files.createSymbolicLink(target, expectedSrc)
+    }
+    return it
+  }
+
+  return new Object() {
+    @Override
+    String toString() {
+      println("Using Java $javaVersionInteger from toolchain at: " + launcher.get().metadata.installationPath.asFile.absolutePath)
+      return launcher.get().metadata.installationPath.asFile.absolutePath
+    }
+  }
+} as Closure<Provider<JavaLauncher>>
+
+
+tasks.register('testJar', Jar) {
+  dependsOn(testClasses)
+  from(sourceSets.test.output)
+  archiveClassifier = 'test'
+}

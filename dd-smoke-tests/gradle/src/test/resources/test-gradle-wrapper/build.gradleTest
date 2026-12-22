@@ -1,0 +1,1 @@
+// Empty build script: GradleLauncherSmokeTest only verifies Gradle Daemon launch JVM args.

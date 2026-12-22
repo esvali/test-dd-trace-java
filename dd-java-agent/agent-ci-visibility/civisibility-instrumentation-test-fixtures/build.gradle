@@ -1,0 +1,12 @@
+plugins {
+  id 'dd-trace-java.version-file'
+  id 'dd-trace-java.module.testing-support'
+}
+
+dependencies {
+  api project(':dd-java-agent:instrumentation-testing')
+  api project(':dd-java-agent:agent-ci-visibility:civisibility-test-fixtures')
+
+  compileOnly(libs.bundles.groovy)
+  compileOnly(libs.bundles.spock)
+}

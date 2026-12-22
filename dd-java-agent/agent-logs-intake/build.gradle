@@ -1,0 +1,25 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.version-file'
+  id 'dd-trace-java.module.product-subsystem'
+}
+
+excludedClassesCoverage += [
+  "datadog.trace.logging.intake.LogsWriterImpl",
+  "datadog.trace.logging.intake.LogsIntakeSystem",
+]
+
+dependencies {
+  implementation project(':internal-api')
+  implementation project(':communication')
+}
+
+tasks.named("shadowJar", ShadowJar) {
+  dependencies deps.excludeShared
+}
+
+tasks.named("jar", Jar) {
+  archiveClassifier = 'unbundled'
+}

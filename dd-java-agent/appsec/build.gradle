@@ -1,0 +1,134 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.jmh-conventions'
+  id 'dd-trace-java.version-file'
+  id 'dd-trace-java.module.product-subsystem'
+}
+
+apply from: "$rootDir/gradle/tries.gradle"
+
+// Jackson 3 (tools.jackson) requires Java 17; its node conversion is tested in a dedicated suite.
+addTestSuite('jackson3Test', false)
+
+dependencies {
+  api libs.slf4j
+  implementation project(':internal-api')
+  implementation project(':communication')
+  implementation project(':products:metrics:metrics-api')
+  implementation project(':telemetry')
+  implementation group: 'io.sqreen', name: 'libsqreen', version: '17.7.1'
+  implementation libs.moshi
+
+  compileOnly project(':dd-java-agent:agent-bootstrap')
+  compileOnly libs.bytebuddy // for net.bytebuddy.jar.asm.* used by ScaReachabilityTransformer
+  testImplementation project(':dd-java-agent:agent-bootstrap')
+  testImplementation project(':dd-trace-core')
+  testImplementation libs.bytebuddy
+  testImplementation project(':remote-config:remote-config-core')
+  testImplementation project(':utils:test-utils')
+  testImplementation libs.logback.classic
+  testImplementation libs.jackson.databind
+
+
+  testImplementation libs.bundles.mockito
+
+  jackson3TestImplementation group: 'tools.jackson.core', name: 'jackson-databind', version: '3.1.2'
+}
+
+tasks.named("compileJackson3TestJava", JavaCompile) {
+  configureCompiler(it, JavaVersion.VERSION_17)
+}
+
+tasks.named("jackson3Test", Test) {
+  testJvmConstraints {
+    minJavaVersion = JavaVersion.VERSION_17
+  }
+}
+
+tasks.named("compileJava", JavaCompile) {
+  dependsOn("generateClassNameTries")
+}
+
+tasks.named("sourcesJar", Jar) {
+  dependsOn("generateClassNameTries")
+}
+
+tasks.named("shadowJar", ShadowJar) {
+  exclude '**/*-dbgsym.zip'
+  dependencies deps.excludeShared
+}
+
+tasks.named("jar", Jar) {
+  archiveClassifier = 'unbundled'
+}
+
+// SCA Reachability: symbol database download is handled by the sca-enrichments plugin.
+// This is a temporary approach; symbols will be delivered via Remote Config in the future.
+apply plugin: 'dd-trace-java.sca-enrichments'
+
+jmh {
+  jmhVersion = libs.versions.jmh.get()
+  duplicateClassesStrategy = DuplicatesStrategy.EXCLUDE
+  jvmArgs = ['-Ddd.appsec.enabled=true -Xms64m -Xmx64m']
+  failOnError = false
+  forceGC = true
+  if (project.hasProperty('jmhIncludes')) {
+    includes = [project.jmhIncludes]
+  }
+}
+
+tasks.named("jmhJar", Jar) {
+  exclude 'org/slf4j/impl/**/*'
+}
+
+ext {
+  minimumBranchCoverage = 0.6
+  minimumInstructionCoverage = 0.8
+  excludedClassesCoverage = [
+    'com.datadog.appsec.config.AppSecConfigServiceImpl.AppSecConfigChangesListener',
+    'com.datadog.appsec.ddwaf.WafInitialization',
+    'com.datadog.appsec.ddwaf.WAFModule.WAFDataCallback',
+    'com.datadog.appsec.config.AppSecModuleConfigurer.Reconfiguration',
+    'com.datadog.appsec.report.*',
+    'com.datadog.appsec.config.AppSecConfigServiceImpl.SubscribeFleetServiceRunnable.1',
+    'com.datadog.appsec.util.StandardizedLogging',
+    'com.datadog.appsec.util.AbortStartupException',
+    'com.datadog.appsec.config.AppSecConfig.AppSecConfigV1',
+    'com.datadog.appsec.config.AppSecConfig.AppSecConfigV2',
+    'com.datadog.appsec.config.AppSecConfig.NumberJsonAdapter',
+    'com.datadog.appsec.config.AppSecFeatures',
+    'com.datadog.appsec.config.AppSecFeatures.Asm',
+    'com.datadog.appsec.config.AppSecFeatures.ApiSecurity',
+    'com.datadog.appsec.config.AppSecFeatures.AutoUserInstrum',
+    'com.datadog.appsec.AppSecModule.AppSecModuleActivationException',
+    'com.datadog.appsec.event.ReplaceableEventProducerService',
+    'com.datadog.appsec.event.data.IntrospectionExcludedTypesTrie',
+    'com.datadog.appsec.api.security.ApiSecuritySampler.NoOp',
+    'com.datadog.appsec.sca.ScaStackExclusionTrie',
+  ]
+  excludedClassesBranchCoverage = [
+    'com.datadog.appsec.gateway.GatewayBridge',
+    'com.datadog.appsec.event.data.Address',
+    'com.datadog.appsec.config.CurrentAppSecConfig',
+    // equals() / hashCode() are not well covered
+    'com.datadog.appsec.config.AppSecConfig.Helper',
+    // assert never fails
+    'com.datadog.appsec.util.StandardizedLogging',
+    'com.datadog.appsec.util.AbortStartupException',
+  ]
+  excludedClassesInstructionCoverage = ['com.datadog.appsec.report.ReportServiceImpl.TaskSchedulerImpl',]
+}
+
+tasks.withType(Test).configureEach {
+  jvmArgs += ['-Ddd.appsec.enabled=true']
+}
+
+def rootDir = project.rootDir
+
+spotless {
+  java {
+    target 'src/**/*.java'
+  }
+}

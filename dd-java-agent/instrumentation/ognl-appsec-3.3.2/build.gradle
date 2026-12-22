@@ -1,0 +1,19 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    group = 'ognl'
+    module = 'ognl'
+    versions = '[2.1.4,)'
+  }
+}
+
+dependencies {
+  compileOnly group: 'ognl', name: 'ognl', version: '3.3.2'
+  testImplementation group: 'ognl', name: 'ognl', version: '3.3.2'
+
+  testImplementation project(':utils:test-utils')
+}
+

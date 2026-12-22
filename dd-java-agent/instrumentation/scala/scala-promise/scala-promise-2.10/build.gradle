@@ -1,0 +1,80 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'scala'
+}
+
+muzzle {
+  pass {
+    group = 'org.scala-lang'
+    module = "scala-library"
+    versions = "[2.9.3,2.13)"
+    assertInverse = true
+  }
+}
+
+// Keep Spotless scoped to this project; shared source sets are pulled in from scala-promise-common.
+spotless {
+  groovy {
+    target('src/**/*.groovy')
+    excludeJava(false)
+  }
+  scala {
+    target('src/**/*.scala')
+  }
+}
+
+// Ensure the common project is evaluated before we access its source sets
+evaluationDependsOn(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common')
+
+addTestSuiteForDir('latestDepTest', 'test', false) // latestDepForkedTest is declared below from other sources
+addTestSuiteExtendingForDir('latestDepForkedTest', 'latestDepTest', 'forkedTest')
+
+sourceSets {
+  test.java.srcDir project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common').sourceSets.test.java
+  test.java.srcDir 'src/forkedTest/java'
+  latestDepTest.java.srcDir project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common').sourceSets.test.java
+  latestDepForkedTest.java.srcDir project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common').sourceSets.test.java
+
+  test.groovy.srcDir project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common').sourceSets.test.groovy
+  test.groovy.srcDir sourceSets.latestDepForkedTest.groovy
+  latestDepTest.groovy.srcDir project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common').sourceSets.test.groovy
+  latestDepForkedTest.groovy.srcDir project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common').sourceSets.test.groovy
+
+  test.scala.srcDir project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common').sourceSets.test.scala
+  latestDepTest.scala.srcDir project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common').sourceSets.test.scala
+  latestDepForkedTest.scala.srcDir project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common').sourceSets.test.scala
+}
+
+tasks.named("compileTestGroovy", GroovyCompile) {
+  classpath += files(sourceSets.test.scala.classesDirectory)
+  dependsOn "compileTestScala"
+}
+
+tasks.named("compileLatestDepTestGroovy", GroovyCompile) {
+  classpath += files(sourceSets.latestDepTest.scala.classesDirectory)
+  dependsOn "compileLatestDepTestScala"
+}
+
+tasks.named("compileLatestDepForkedTestGroovy", GroovyCompile) {
+  classpath += files(sourceSets.latestDepForkedTest.scala.classesDirectory)
+  dependsOn "compileLatestDepForkedTestScala"
+}
+
+tasks.withType(ScalaCompile).configureEach {
+  // Scala compilers here can't run on modern JDKs; pinned to JDK 8.
+  // * https://docs.scala-lang.org/overviews/jdk-compatibility/overview.html
+  configureCompiler(it, 8, JavaVersion.VERSION_1_8, "Scala compilers here do not run on modern JDKs")
+}
+
+
+dependencies {
+  // first version that works with the tests on JDK11 (without dependency problems):
+  compileOnly group: 'org.scala-lang', name: 'scala-library', version: '2.10.7'
+  implementation project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common')
+
+  testImplementation group: 'org.scala-lang', name: 'scala-library', version: '2.10.7'
+  testImplementation project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common')
+
+  latestDepTestImplementation group: 'org.scala-lang', name: 'scala-library', version: '2.12.+'
+  latestDepTestImplementation project(':dd-java-agent:instrumentation:scala:scala-promise:scala-promise-common')
+}

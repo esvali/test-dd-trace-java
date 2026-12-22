@@ -1,0 +1,21 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    group = 'org.codehaus.jackson'
+    module = 'jackson-core-asl'
+    versions = "[0.9.6,)"
+    assertInverse = true
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+final jacksonVersion = '1.9.13'
+dependencies {
+  compileOnly(group: 'org.codehaus.jackson', name: 'jackson-core-asl', version: jacksonVersion)
+
+  testImplementation(group: 'org.codehaus.jackson', name: 'jackson-mapper-asl', version: jacksonVersion)
+}

@@ -1,0 +1,49 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.testcontainers'
+}
+
+muzzle {
+  pass {
+    group = "com.rabbitmq"
+    module = 'amqp-client'
+    versions = "[2.7.0,)"
+    assertInverse = true
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+addTestSuiteForDir('latestReactorTest', 'reactorTest')
+addTestSuite('reactorTest')
+
+dependencies {
+  compileOnly group: 'com.rabbitmq', name: 'amqp-client', version: '2.7.0'
+  testContainerImage(image('rabbitmq:3.9.20-alpine', 'test.rabbitmq.image'))
+
+  testImplementation group: 'com.rabbitmq', name: 'amqp-client', version: '2.7.0'
+  testImplementation group: 'org.springframework.amqp', name: 'spring-rabbit', version: '1.1.0.RELEASE'
+
+  testImplementation libs.testcontainers
+  testImplementation group: 'org.testcontainers', name: 'rabbitmq', version: libs.versions.testcontainers.get()
+
+  latestDepTestImplementation group: 'com.rabbitmq', name: 'amqp-client', version: '+'
+  latestDepTestImplementation group: 'org.springframework.amqp', name: 'spring-rabbit', version: '2.+'
+
+  reactorTestImplementation group: 'io.projectreactor.rabbitmq', name: 'reactor-rabbitmq', version: '1.0.0.RELEASE'
+  latestReactorTestImplementation group: 'io.projectreactor.rabbitmq', name: 'reactor-rabbitmq', version: '+'
+}
+
+configurations.named('testRuntimeOnly') {
+  resolutionStrategy {
+    force group: 'com.rabbitmq', name: 'amqp-client', version: '2.7.0'
+  }
+}
+
+tasks.withType(Test).configureEach {
+  usesService(testcontainersLimit)
+}
+
+tasks.named("latestDepTest", Test) {
+  finalizedBy 'latestReactorTest'
+}

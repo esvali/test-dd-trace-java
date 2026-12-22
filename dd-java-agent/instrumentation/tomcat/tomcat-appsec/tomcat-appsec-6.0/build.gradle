@@ -1,0 +1,31 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  // despite the name of module, this doesn't apply to tomcat < 6.0.35 or 7.0-7.0.22
+  pass {
+    group = 'org.apache.tomcat'
+    module = 'tomcat-coyote'
+    versions = '[7.0.23,]'
+    assertInverse = true
+  }
+  pass {
+    group = 'org.apache.tomcat'
+    module = 'coyote'
+    versions = '[6.0.35,]'
+    assertInverse = true
+  }
+  fail {
+    group = 'tomcat'
+    module = 'tomcat-util'
+    versions = '[,5.5.23]'
+  }
+}
+
+dependencies {
+  compileOnly group: 'org.apache.tomcat', name: 'coyote', version: '6.0.53'
+  implementation project(':dd-java-agent:instrumentation:tomcat:tomcat-common')
+}
+
+// testing happens in tomcat-5.5 module

@@ -1,0 +1,25 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.instrumentation.netty-concurrent-tests'
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  testImplementation project(':dd-java-agent:instrumentation:netty:netty-4.1')
+  testImplementation project(':dd-java-agent:instrumentation:datadog:tracing:trace-annotation')
+  testImplementation project(':dd-java-agent:instrumentation:vertx:vertx-web:vertx-web-3.4')
+  testImplementation project(path: '::dd-java-agent:instrumentation:vertx:vertx-web:vertx-web-3.4', configuration: 'testArtifacts')
+
+  // Tests seem to fail before 3.5... maybe a problem with some of the tests?
+  testImplementation group: 'io.vertx', name: 'vertx-web', version: '3.5.0'
+  testImplementation group: 'io.vertx', name: 'vertx-web-client', version: '3.5.0'
+  testImplementation group: 'io.vertx', name: 'vertx-circuit-breaker', version: '3.5.0'
+  testImplementation group: 'io.vertx', name: 'vertx-rx-java2', version: '3.5.0'
+
+  // Vert.x 4.0 is incompatible with our tests.
+  latestDepTestImplementation group: 'io.vertx', name: 'vertx-web', version: '3.+'
+  latestDepTestImplementation group: 'io.vertx', name: 'vertx-web-client', version: '3.+'
+  latestDepTestImplementation group: 'io.vertx', name: 'vertx-circuit-breaker', version: '3.+'
+  latestDepTestImplementation group: 'io.vertx', name: 'vertx-rx-java2', version: '3.+'
+}

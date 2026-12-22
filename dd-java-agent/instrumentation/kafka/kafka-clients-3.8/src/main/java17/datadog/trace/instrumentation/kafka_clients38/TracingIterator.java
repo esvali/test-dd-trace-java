@@ -1,0 +1,173 @@
+package datadog.trace.instrumentation.kafka_clients38;
+
+import static datadog.context.propagation.Propagators.defaultPropagator;
+import static datadog.trace.api.KnownTags.TOMBSTONE;
+import static datadog.trace.api.datastreams.DataStreamsContext.create;
+import static datadog.trace.api.datastreams.DataStreamsTags.Direction.INBOUND;
+import static datadog.trace.api.datastreams.DataStreamsTags.create;
+import static datadog.trace.bootstrap.instrumentation.api.AgentTracer.startSpan;
+import static datadog.trace.bootstrap.instrumentation.api.AgentTracer.traceConfig;
+import static datadog.trace.instrumentation.kafka_clients38.KafkaDecorator.JAVA_KAFKA;
+import static datadog.trace.instrumentation.kafka_clients38.TextMapExtractAdapter.GETTER;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
+
+import datadog.context.Context;
+import datadog.trace.api.Config;
+import datadog.trace.api.InstrumenterConfig;
+import datadog.trace.api.datastreams.DataStreamsTags;
+import datadog.trace.api.datastreams.DataStreamsTransactionExtractor;
+import datadog.trace.bootstrap.instrumentation.api.AgentSpan;
+import datadog.trace.bootstrap.instrumentation.api.AgentSpanContext;
+import datadog.trace.bootstrap.instrumentation.api.AgentTracer;
+import datadog.trace.instrumentation.kafka_common.StreamingContext;
+import datadog.trace.instrumentation.kafka_common.Utils;
+import java.util.Iterator;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class TracingIterator implements Iterator<ConsumerRecord<?, ?>> {
+
+  private static final Logger log = LoggerFactory.getLogger(TracingIterator.class);
+
+  private final Iterator<ConsumerRecord<?, ?>> delegateIterator;
+  private final CharSequence operationName;
+  private final KafkaDecorator decorator;
+  private final String group;
+  private final String clusterId;
+  private final String bootstrapServers;
+
+  public TracingIterator(
+      final Iterator<ConsumerRecord<?, ?>> delegateIterator,
+      final CharSequence operationName,
+      final KafkaDecorator decorator,
+      String group,
+      String clusterId,
+      String bootstrapServers) {
+    this.delegateIterator = delegateIterator;
+    this.operationName = operationName;
+    this.decorator = decorator;
+    this.group = group;
+    this.clusterId = clusterId;
+    this.bootstrapServers = bootstrapServers;
+  }
+
+  @Override
+  public boolean hasNext() {
+    boolean moreRecords = delegateIterator.hasNext();
+    if (!moreRecords) {
+      // no more records, use this as a signal to close the last iteration scope
+      if (InstrumenterConfig.get().isLegacyContextManagerEnabled()) {
+        AgentTracer.get().closePrevious(true);
+      } else {
+        final AgentSpan previousSpan = AgentSpan.fromContext(Context.root().swap());
+        if (previousSpan != null) {
+          previousSpan.finishWithEndToEnd();
+        }
+      }
+    }
+    return moreRecords;
+  }
+
+  @Override
+  public ConsumerRecord<?, ?> next() {
+    final ConsumerRecord<?, ?> next = delegateIterator.next();
+    startNewRecordSpan(next);
+    return next;
+  }
+
+  protected void startNewRecordSpan(ConsumerRecord<?, ?> val) {
+    try {
+      if (InstrumenterConfig.get().isLegacyContextManagerEnabled()) {
+        AgentTracer.get().closePrevious(true);
+      } else if (val == null) { // previous message span was the last
+        final AgentSpan previousSpan = AgentSpan.fromContext(Context.root().swap());
+        if (previousSpan != null) {
+          previousSpan.finishWithEndToEnd();
+        }
+      }
+      AgentSpan span, queueSpan = null;
+      Context context = Context.root();
+      if (val != null) {
+        if (!Config.get().isKafkaClientPropagationDisabledForTopic(val.topic())) {
+          // A record without headers has no context to extract
+          if (Utils.hasHeaders(val.headers())) {
+            context = defaultPropagator().extract(context, val.headers(), GETTER);
+          }
+          AgentSpan extractedSpan = AgentSpan.fromContext(context);
+          AgentSpanContext spanContext = extractedSpan == null ? null : extractedSpan.spanContext();
+          // Check the flag first, as finding the produce time scans the record's headers
+          long timeInQueueStart =
+              KafkaDecorator.TIME_IN_QUEUE_ENABLED
+                  ? GETTER.extractTimeInQueueStart(val.headers())
+                  : 0;
+          if (timeInQueueStart == 0) {
+            span = startSpan(JAVA_KAFKA.toString(), operationName, spanContext);
+          } else {
+            queueSpan =
+                startSpan(
+                    JAVA_KAFKA.toString(),
+                    KafkaDecorator.KAFKA_DELIVER,
+                    spanContext,
+                    MILLISECONDS.toMicros(timeInQueueStart));
+            KafkaDecorator.BROKER_DECORATE.afterStart(queueSpan);
+            KafkaDecorator.BROKER_DECORATE.onTimeInQueue(queueSpan, val);
+            span = startSpan(JAVA_KAFKA.toString(), operationName, queueSpan.spanContext());
+            KafkaDecorator.BROKER_DECORATE.beforeFinish(queueSpan);
+            // The queueSpan will be finished after inner span has been activated to ensure that
+            // spans are written out together by TraceStructureWriter when running in strict mode
+          }
+
+          // Only build the DSM tags and context when DSM is on: with it off the checkpoint is a
+          // no-op, but the arguments were still built (hashed tags, strings) for every record.
+          // The records a Kafka Streams thread polls never get here: the streams instrumentation
+          // unwraps the collections it hands to its tasks (see also StreamsPollPhase) and sets the
+          // one consume checkpoint per record per hop itself. The records of its restore and
+          // global consumers do get here. Internal topics (repartition, changelog) are skipped.
+          if (traceConfig().isDataStreamsEnabled()
+              && !StreamingContext.STREAMING_CONTEXT.isInternalTopic(val.topic())) {
+            DataStreamsTags tags = create("kafka", INBOUND, val.topic(), group, clusterId);
+            final long payloadSize = Utils.computePayloadSizeBytes(val);
+            AgentTracer.get()
+                .getDataStreamsMonitoring()
+                .setCheckpoint(span, create(tags, val.timestamp(), payloadSize));
+          }
+        } else {
+          span = startSpan(JAVA_KAFKA.toString(), operationName, null);
+        }
+        if (val.value() == null) {
+          span.setTag(TOMBSTONE, true);
+        }
+        decorator.afterStart(span);
+        decorator.onConsume(span, val, group, clusterId, bootstrapServers);
+        context = context.with(span);
+        if (InstrumenterConfig.get().isLegacyContextManagerEnabled()) {
+          AgentTracer.get().activateNext(context);
+        } else {
+          final AgentSpan previousSpan = AgentSpan.fromContext(context.swap());
+          if (previousSpan != null) {
+            previousSpan.finishWithEndToEnd();
+          }
+        }
+        if (null != queueSpan) {
+          queueSpan.finish();
+        }
+
+        AgentTracer.get()
+            .getDataStreamsMonitoring()
+            .trackTransaction(
+                span,
+                DataStreamsTransactionExtractor.Type.KAFKA_CONSUME_HEADERS,
+                val.headers(),
+                Utils.DSM_TRANSACTION_SOURCE_READER);
+      }
+    } catch (final Exception | LinkageError | AssertionError e) {
+      log.debug("Error starting new record span", e);
+    }
+  }
+
+  @Override
+  public void remove() {
+    delegateIterator.remove();
+  }
+}

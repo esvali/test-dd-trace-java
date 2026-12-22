@@ -1,0 +1,28 @@
+plugins {
+  id 'dd-trace-java.smoke-test-app'
+  id 'dd-trace-java.module.smoke-test'
+}
+
+description = 'SpringBoot JPA Smoke Tests.'
+
+smokeTestApp {
+  gradleApp {
+    taskName = 'bootWar'
+    artifactPath = 'libs/springboot-jpa-smoketest.war'
+    sysProperty = 'datadog.smoketest.springboot.bootWar.path'
+  }
+}
+
+dependencies {
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+}
+
+spotless {
+  java {
+    target "**/*.java"
+  }
+
+  groovyGradle {
+    target '*.gradle', "**/*.gradle"
+  }
+}

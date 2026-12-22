@@ -1,0 +1,25 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.call-site-instrumentation'
+}
+
+muzzle {
+  pass {
+    group = 'commons-codec'
+    module = 'commons-codec'
+    versions = '[1.1,]'
+    assertInverse = true
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  compileOnly group: 'commons-codec', name: 'commons-codec', version: '1.1'
+
+  testImplementation group: 'commons-codec', name: 'commons-codec', version: '1.1'
+
+  testRuntimeOnly project(':dd-java-agent:instrumentation:datadog:asm:iast-instrumenter')
+
+  latestDepTestImplementation group: 'commons-codec', name: 'commons-codec', version: '(1.0,10000000]'
+}

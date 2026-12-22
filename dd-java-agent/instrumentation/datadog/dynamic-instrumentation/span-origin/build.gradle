@@ -1,0 +1,7 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+dependencies {
+  implementation project(':dd-java-agent:agent-debugger:debugger-bootstrap')
+}

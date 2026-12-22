@@ -1,0 +1,27 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.call-site-instrumentation'
+}
+
+muzzle {
+  pass {
+    name = 'freemarker-2.3.24'
+    group = 'org.freemarker'
+    module = 'freemarker'
+    versions = '[2.3.24-incubating,]'
+    assertInverse = true
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  compileOnly group: 'org.freemarker', name: 'freemarker', version: '2.3.24-incubating'
+
+  testImplementation group: 'org.freemarker', name: 'freemarker', version: '2.3.24-incubating'
+  testImplementation project(':dd-java-agent:instrumentation:freemarker:freemarker-2.3.9')
+
+  testRuntimeOnly project(':dd-java-agent:instrumentation:datadog:asm:iast-instrumenter')
+
+  latestDepTestImplementation group: 'org.freemarker', name: 'freemarker', version: '2.3.+'
+}

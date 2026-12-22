@@ -1,0 +1,217 @@
+import datadog.trace.agent.test.InstrumentationSpecification
+import datadog.trace.api.BaseHash
+import datadog.trace.api.DDSpanTypes
+import datadog.trace.api.ProcessTags
+import datadog.trace.api.config.TraceInstrumentationConfig
+import datadog.trace.api.config.TracerConfig
+import datadog.trace.bootstrap.instrumentation.api.AgentTracer
+import datadog.trace.bootstrap.instrumentation.api.Tags
+import test.TestConnection
+import test.TestPreparedStatement
+import test.TestStatement
+
+abstract class InjectionTest extends InstrumentationSpecification {
+  @Override
+  void configurePreAgent() {
+    super.configurePreAgent()
+
+    injectSysConfig(TraceInstrumentationConfig.DB_DBM_PROPAGATION_MODE_MODE, "full")
+    // to check that we use the remapped service name in dddbs
+    injectSysConfig("service.name", "my_service_name")
+    injectSysConfig(TracerConfig.SERVICE_MAPPING, "testdb:remapped_testdb")
+    injectSysConfig("dd.trace.jdbc.prepared.statement.class.name", "test.TestPreparedStatement")
+    injectSysConfig("dd.trace.jdbc.connection.class.name", "test.TestConnection")
+  }
+
+  static query = "SELECT 1"
+  static serviceInjection = "ddps='my_service_name',dddbs='remapped_testdb',ddh='localhost'"
+}
+
+class DBMInjectionForkedTest extends InjectionTest {
+  def "prepared stmt"() {
+    setup:
+    def connection = new TestConnection(false)
+
+    when:
+    def statement = connection.prepareStatement(query) as TestPreparedStatement
+    statement.execute()
+
+    then:
+    // even in full propagation mode, we cannot inject trace info in prepared statements
+    assert statement.sql == "/*${serviceInjection}*/ ${query}"
+  }
+
+  def "single query"() {
+    setup:
+    def connection = new TestConnection(false)
+
+    when:
+    def statement = connection.createStatement() as TestStatement
+    statement.executeQuery(query)
+
+    then:
+    assert statement.sql == "/*${serviceInjection},traceparent='00-00000000000000000000000000000004-0000000000000003-01'*/ ${query}"
+  }
+}
+
+class DBMAppendInjectionForkedTest extends InjectionTest {
+  def "append comment on prepared stmt"() {
+    setup:
+    injectSysConfig(TraceInstrumentationConfig.DB_DBM_ALWAYS_APPEND_SQL_COMMENT, "true")
+    def connection = new TestConnection(false)
+
+    when:
+    def statement = connection.prepareStatement(query) as TestPreparedStatement
+    statement.execute()
+
+    then:
+    // even in full propagation mode, we cannot inject trace info in prepared statements
+    assert statement.sql == "${query} /*${serviceInjection}*/"
+  }
+
+  def "append comment on single query"() {
+    setup:
+    injectSysConfig(TraceInstrumentationConfig.DB_DBM_ALWAYS_APPEND_SQL_COMMENT, "true")
+    def connection = new TestConnection(false)
+
+    when:
+    def statement = connection.createStatement() as TestStatement
+    statement.executeQuery(query)
+
+    then:
+    assert statement.sql == "${query} /*${serviceInjection},traceparent='00-00000000000000000000000000000004-0000000000000003-01'*/"
+  }
+}
+
+class DBMDynamicServiceInjectionForkedTest extends InjectionTest {
+
+  @Override
+  void configurePreAgent() {
+    super.configurePreAgent()
+    // override to dynamic_service (InjectionTest sets full)
+    injectSysConfig(TraceInstrumentationConfig.DB_DBM_PROPAGATION_MODE_MODE, "dynamic_service")
+  }
+
+  def "dynamic_service injects comment with base hash but no traceparent"() {
+    setup:
+    ProcessTags.reset()
+    BaseHash.updateBaseHash(123456789L)
+    def connection = new TestConnection(false)
+
+    when:
+    def statement = connection.createStatement() as TestStatement
+    statement.executeQuery(query)
+
+    then:
+    assert statement.sql.contains("ddps='my_service_name'")
+    assert statement.sql.contains("dddbs='remapped_testdb'")
+    assert statement.sql.contains("ddsh='123456789'")
+    assert !statement.sql.contains("traceparent=")
+    assertTraces(1) {
+      trace(1) {
+        span {
+          spanType DDSpanTypes.SQL
+          tags(false) {
+            "$Tags.BASE_HASH" "123456789"
+          }
+        }
+      }
+    }
+  }
+}
+
+class DBMBaseHashInjectionForkedTest extends InjectionTest {
+
+  @Override
+  void configurePreAgent() {
+    super.configurePreAgent()
+    injectSysConfig(TraceInstrumentationConfig.DB_DBM_INJECT_SQL_BASEHASH, "true")
+  }
+
+  def "base hash tag is set on span and matches the one in the SQL comment"() {
+    setup:
+    ProcessTags.reset()
+    BaseHash.updateBaseHash(123456789L)
+    def connection = new TestConnection(false)
+
+    when:
+    def statement = connection.prepareStatement(query) as TestPreparedStatement
+    statement.execute()
+
+    then:
+    // the same hash should be in the SQL comment
+    assert statement.sql.contains("ddsh='123456789'")
+    // and the base hash should be set on the jdbc span
+    assertTraces(1) {
+      trace(1) {
+        span {
+          spanType DDSpanTypes.SQL
+          tags(false) {
+            "$Tags.BASE_HASH" "123456789"
+          }
+        }
+      }
+    }
+  }
+}
+
+/**
+ * A muted pool liveness check runs its query under a black-hole span, which has no service name.
+ * The DBM comment must still carry the DB service, as the span would have had.
+ */
+abstract class MutedInjectionTest extends InjectionTest {
+  String executeMuted() {
+    def connection = new TestConnection(false)
+    def statement = connection.createStatement() as TestStatement
+    def scope = AgentTracer.activateSpan(AgentTracer.blackholeSpan())
+    try {
+      statement.executeQuery(query)
+    } finally {
+      scope.close()
+    }
+    return statement.sql
+  }
+}
+
+class DBMMutedFullInjectionForkedTest extends MutedInjectionTest {
+  def "a muted statement keeps the DB service, without trace context"() {
+    expect:
+    executeMuted() == "/*${serviceInjection}*/ ${query}"
+  }
+}
+
+class DBMMutedServiceInjectionForkedTest extends MutedInjectionTest {
+  @Override
+  void configurePreAgent() {
+    super.configurePreAgent()
+    injectSysConfig(TraceInstrumentationConfig.DB_DBM_PROPAGATION_MODE_MODE, "service")
+  }
+
+  def "a muted statement keeps the DB service in service mode"() {
+    expect:
+    executeMuted() == "/*${serviceInjection}*/ ${query}"
+  }
+}
+
+/**
+ * Under naming schema v1 a database span inherits its parent's service instead of getting one of
+ * its own. A muted check's comment must still carry dddbs, matching a traced query's.
+ */
+class DBMMutedSchemaV1InjectionForkedTest extends MutedInjectionTest {
+  @Override
+  void configurePreAgent() {
+    super.configurePreAgent()
+    injectSysConfig(TraceInstrumentationConfig.DB_DBM_PROPAGATION_MODE_MODE, "service")
+    injectSysConfig("trace.span.attribute.schema", "v1")
+  }
+
+  def "a muted statement's comment matches a traced one under schema v1"() {
+    setup:
+    def traced = new TestConnection(false).createStatement() as TestStatement
+    traced.executeQuery(query)
+
+    expect:
+    traced.sql.contains("dddbs=")
+    executeMuted() == traced.sql
+  }
+}

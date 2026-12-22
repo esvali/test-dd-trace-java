@@ -1,0 +1,14 @@
+plugins {
+  id 'dd-trace-java.module.testing-support'
+}
+
+excludedClassesCoverage += [// These classes are using only for testing
+  'com.datadog.profiling.testing.*',]
+
+dependencies {
+  api libs.guava
+  api libs.datadog.okhttp
+  api group: 'org.javadelight', name: 'delight-fileupload', version: '0.0.5'
+  api group: 'javax.servlet', name: 'javax.servlet-api', version: '4.0.1'
+  api libs.okhttp3.mockwebserver
+}

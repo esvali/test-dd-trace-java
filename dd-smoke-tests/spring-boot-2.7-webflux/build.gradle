@@ -1,0 +1,36 @@
+plugins {
+  id 'dd-trace-java.smoke-test-app'
+  id 'dd-trace-java.module.smoke-test'
+}
+
+description = 'Spring Boot 2.7 Webflux Smoke Tests.'
+
+smokeTestApp {
+  gradleApp {
+    taskName = 'webfluxBuild'
+    nestedTasks = ['bootJar']
+    artifactPath = 'libs/webflux-2.7-smoketest.jar'
+    sysProperty = 'datadog.smoketest.webflux.uberJar.path'
+  }
+}
+
+dependencies {
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+}
+
+tasks.named("compileTestGroovy", GroovyCompile) {
+  dependsOn 'webfluxBuild'
+  outputs.upToDateWhen {
+    !tasks.named('webfluxBuild').get().didWork
+  }
+}
+
+spotless {
+  java {
+    target "**/*.java"
+  }
+
+  groovyGradle {
+    target '*.gradle', "**/*.gradle"
+  }
+}

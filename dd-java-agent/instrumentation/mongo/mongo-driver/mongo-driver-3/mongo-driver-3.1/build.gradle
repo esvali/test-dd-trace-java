@@ -1,0 +1,44 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.testcontainers'
+}
+
+muzzle {
+  pass {
+    name = "driver-only"
+    group = "org.mongodb"
+    module = "mongo-java-driver"
+    versions = "[3.1,)"
+    assertInverse = true
+  }
+  pass {
+    group = "org.mongodb"
+    module = "mongodb-driver-async"
+    versions = "[3.1,)"
+  }
+  pass {
+    group = "org.mongodb"
+    module = "mongodb-driver-core"
+    versions = "[3.1,)"
+    assertInverse = true
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  testImplementation libs.bundles.junit5
+
+  compileOnly group: 'org.mongodb', name: 'mongo-java-driver', version: '3.1.0'
+  testContainerImage(image('mongo:4.4.29', 'test.mongo.image'))
+
+  implementation(project(':dd-java-agent:instrumentation:mongo:mongo-common')) {
+    transitive = false
+  }
+
+  testImplementation testFixtures(project(':dd-java-agent:instrumentation:mongo:mongo-common'))
+  testImplementation group: 'org.testcontainers', name: 'mongodb', version: libs.versions.testcontainers.get()
+
+  testImplementation group: 'org.mongodb', name: 'mongo-java-driver', version: '3.1.0'
+  latestDepTestImplementation group: 'org.mongodb', name: 'mongo-java-driver', version: '+'
+}

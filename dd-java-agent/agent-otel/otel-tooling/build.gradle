@@ -1,0 +1,19 @@
+plugins {
+  id 'dd-trace-java.module.internal-library'
+}
+
+minimumInstructionCoverage = 0.0
+minimumBranchCoverage = 0.0
+
+configurations {
+  consumable("buildTimeInstrumentationToolingPlugins") {
+    extendsFrom runtimeElements
+  }
+}
+
+dependencies {
+  api libs.bytebuddy
+  api libs.bytebuddyagent
+
+  compileOnly project(':dd-java-agent:agent-tooling')
+}

@@ -1,0 +1,58 @@
+plugins {
+  id 'dd-trace-java.module.internal-library'
+}
+
+// Set properties before any plugins get loaded
+
+testJvmConstraints {
+  minJavaVersion = JavaVersion.VERSION_1_8
+}
+
+sourceSets {
+  "main_java11" {
+    java.srcDirs "${project.projectDir}/src/main/java11"
+  }
+}
+
+tasks.named("compileJava", JavaCompile) {
+  // Do not lift this offset: this adapter runs on Java 8 JFR backports and needs JDK 11 internals.
+  configureCompiler(it, 11, JavaVersion.VERSION_1_8, "Needs JDK-11 jdk.jfr.internal API removed in later JDKs")
+}
+
+tasks.named("compileMain_java11Java", JavaCompile) {
+  // Do not lift this to Java 11 while JFR-capable Java 9/10 distributions remain supported;
+  // --release 9 cannot expose the public JFR API introduced in Java 11.
+  configureCompiler(it, JavaVersion.VERSION_1_9, "Uses public jdk.jfr APIs (Java 11+) at Java 9 bytecode")
+}
+
+dependencies {
+  api project(':dd-java-agent:agent-profiling:profiling-controller-jfr')
+  main_java11CompileOnly project(':dd-java-agent:agent-profiling:profiling-controller-jfr')
+
+  implementation project(':components:environment')
+  implementation libs.slf4j
+
+  testImplementation libs.bundles.mockito
+  testImplementation libs.bundles.junit5
+  testImplementation sourceSets.main_java11.output
+}
+
+excludedClassesCoverage += [
+  'com.datadog.profiling.controller.jfr.JPMSJFRAccess*',
+  // The tests will be run only on Java 8 so we exclude the coverage check to prevent failures for other Java versions
+  'com.datadog.profiling.controller.jfr.SimpleJFRAccess*'
+]
+
+tasks.named("jar", Jar) {
+  from sourceSets.main_java11.output
+}
+
+tasks.withType(Test).configureEach {
+  conditionalJvmArgs(
+    it,
+    JavaVersion.VERSION_1_9,
+    [
+      '--add-opens',
+      'jdk.jfr/jdk.jfr.internal=ALL-UNNAMED'] // JPMSJFRAccess needs access to jdk.jfr.internal package
+    )
+}

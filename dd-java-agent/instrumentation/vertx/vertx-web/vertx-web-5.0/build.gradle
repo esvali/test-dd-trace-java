@@ -1,0 +1,69 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.instrumentation.netty-concurrent-tests'
+}
+
+testJvmConstraints {
+  minJavaVersion = JavaVersion.VERSION_11
+}
+
+tasks.withType(JavaCompile).matching { it.name.contains('Test') }.configureEach {
+  configureCompiler(it, JavaVersion.VERSION_11)
+}
+
+muzzle {
+  pass {
+    group = 'io.vertx'
+    module = 'vertx-web'
+    versions = '[5.0.0.CR1,)'
+    javaVersion = '11'
+    includeSnapshots = true // to remove when vert.x 5 is finally released
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+configurations {
+  testArtifacts
+}
+
+// Create test artifacts so vertx-rx can reuse the server test instrumentation and base class
+artifacts {
+  testArtifacts testJar
+}
+
+final vertxVersion = '5.0.0.CR3'
+
+dependencies {
+  api project(':dd-java-agent:instrumentation:netty:netty-common')
+
+  compileOnly group: 'io.vertx', name: 'vertx-web', version: vertxVersion
+
+  testImplementation project(':dd-java-agent:instrumentation:netty:netty-4.1')
+  testImplementation project(':dd-java-agent:instrumentation:vertx:vertx-web:vertx-web-4.0')
+
+  testImplementation project(':dd-java-agent:instrumentation:datadog:tracing:trace-annotation')
+  testImplementation project(':dd-java-agent:agent-iast:iast-test-fixtures')
+  testRuntimeOnly project(':dd-java-agent:instrumentation:datadog:asm:iast-instrumenter')
+
+  testImplementation group: 'io.vertx', name: 'vertx-web', version: vertxVersion
+  testImplementation group: 'io.vertx', name: 'vertx-web-client', version: vertxVersion
+
+  testImplementation project(':dd-java-agent:appsec:appsec-test-fixtures')
+
+  testImplementation libs.bundles.mockito
+
+  testRuntimeOnly project(':dd-java-agent:instrumentation:jackson-core:jackson-core-common')
+  testRuntimeOnly project(':dd-java-agent:instrumentation:netty:netty-buffer-4.0')
+
+  latestDepTestImplementation group: 'io.vertx', name: 'vertx-web', version: '+'
+  latestDepTestImplementation group: 'io.vertx', name: 'vertx-web-client', version: '+'
+}
+
+// TEMPORARILY exclude iast tests from latest Dep at the compile level because it fails with vertx 5.1
+// (types HeadersMultiMap and Http2HeadersAdaptor were (re)moved)
+// TODO for AppSec team: remove this section, run `./gradlew :dd-java-agent:instrumentation:vertx:vertx-web:vertx-web-5.0:latestDepTest`, see errors and fix them.
+tasks.named("compileLatestDepTestGroovy", GroovyCompile) {
+  exclude("core/Iast*.groovy")
+  exclude("server/Iast*.groovy")
+}

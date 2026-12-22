@@ -1,0 +1,28 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    group = "com.netflix.hystrix"
+    module = 'hystrix-core'
+    versions = "[1.4.0,)"
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  implementation project(':dd-java-agent:instrumentation:rxjava:rxjava-1.0')
+
+  compileOnly group: 'com.netflix.hystrix', name: 'hystrix-core', version: '1.4.0'
+  compileOnly group: 'io.reactivex', name: 'rxjava', version: '1.0.7'
+
+  testImplementation project(':dd-java-agent:instrumentation:datadog:tracing:trace-annotation')
+
+  testImplementation group: 'io.reactivex', name: 'rxjava', version: '1.0.7'
+  testImplementation group: 'com.netflix.hystrix', name: 'hystrix-core', version: '1.4.0'
+
+  latestDepTestImplementation group: 'io.reactivex', name: 'rxjava', version: '+'
+  latestDepTestImplementation group: 'com.netflix.hystrix', name: 'hystrix-core', version: '+'
+}

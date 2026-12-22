@@ -1,0 +1,22 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    group = "org.apache.httpcomponents"
+    module = "httpcore"
+    versions = "[4.0,5)"
+    assertInverse = true
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  compileOnly group: 'org.apache.httpcomponents', name: 'httpcore', version: '4.0'
+
+  testImplementation group: 'org.apache.httpcomponents', name: 'httpcore', version: '4.0'
+
+  latestDepTestImplementation group: 'org.apache.httpcomponents', name: 'httpcore', version: '+'
+}

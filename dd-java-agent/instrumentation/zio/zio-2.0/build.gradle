@@ -1,0 +1,55 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.conventions.testing.scala'
+}
+
+def zioVersion = '2.0.0'
+def scalaVersion = '2.12'
+
+muzzle {
+  pass {
+    group = 'dev.zio'
+    module = "zio_2.12"
+    versions = "[$zioVersion,)"
+    assertInverse = true
+    javaVersion = "11"
+  }
+  pass {
+    group = 'dev.zio'
+    module = "zio_2.13"
+    versions = "[$zioVersion,)"
+    assertInverse = true
+    javaVersion = "11"
+  }
+  pass {
+    group = 'dev.zio'
+    module = "zio_3"
+    versions = "[$zioVersion,)"
+    assertInverse = true
+    javaVersion = "11"
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+tasks.named("compileLatestDepTestGroovy", GroovyCompile) {
+  classpath += files(tasks.named('compileLatestDepTestScala').map { it.destinationDirectory })
+}
+
+tasks.withType(ScalaCompile).configureEach {
+  // Scala compilers here can't run on modern JDKs; pinned to JDK 8.
+  // * https://docs.scala-lang.org/overviews/jdk-compatibility/overview.html
+  configureCompiler(it, 8, JavaVersion.VERSION_1_8, "Scala compilers here do not run on modern JDKs")
+}
+
+dependencies {
+  compileOnly group: 'dev.zio', name: "zio_$scalaVersion", version: zioVersion
+
+  // Since JDK 21, javac emits unnamed parameters in AgentSpan's bridge methods even with --release 8.
+  // Scala 2.12.18 can read these entries (https://github.com/scala/scala/pull/10397).
+  testImplementation libs.scala212
+  testImplementation group: 'dev.zio', name: "zio_$scalaVersion", version: zioVersion
+
+  // Fails from 2.1: https://datadoghq.atlassian.net/browse/AIDM-156
+  latestDepTestImplementation group: 'dev.zio', name: "zio_$scalaVersion", version: '2.0.+'
+}

@@ -1,0 +1,34 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.module.smoke-test'
+}
+
+description = 'RUM Tomcat 9 Smoke Tests'
+
+dependencies {
+  implementation 'org.apache.tomcat.embed:tomcat-embed-core:9.0.88'
+  implementation 'org.apache.tomcat.embed:tomcat-embed-jasper:9.0.88'
+  implementation 'javax.servlet:javax.servlet-api:4.0.1'
+
+  testImplementation project(':dd-smoke-tests:rum')
+}
+
+tasks.named("jar", Jar) {
+  manifest {
+    attributes('Main-Class': 'com.example.Main')
+  }
+}
+
+tasks.withType(Test).configureEach {
+  def shadowJarTask = tasks.named('shadowJar', ShadowJar)
+  dependsOn shadowJarTask
+
+  jvmArgumentProviders.add(new CommandLineArgumentProvider() {
+      @Override
+      Iterable<String> asArguments() {
+        return shadowJarTask.map { ["-Ddatadog.smoketest.rum.tomcat9.shadowJar.path=${it.archiveFile.get()}"] }.get()
+      }
+    })
+}

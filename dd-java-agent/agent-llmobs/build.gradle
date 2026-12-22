@@ -1,0 +1,31 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.version-file'
+  id 'dd-trace-java.module.product-subsystem'
+}
+
+minimumBranchCoverage = 0.0
+minimumInstructionCoverage = 0.0
+
+dependencies {
+  api libs.slf4j
+  implementation libs.jctools
+
+  implementation project(':communication')
+  implementation project(':components:json')
+  implementation project(':internal-api')
+  implementation project(':utils:queue-utils')
+
+
+  testImplementation project(':dd-java-agent:testing')
+}
+
+tasks.named("shadowJar", ShadowJar) {
+  dependencies deps.excludeShared
+}
+
+tasks.named("jar", Jar) {
+  archiveClassifier = 'unbundled'
+}

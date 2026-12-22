@@ -1,0 +1,81 @@
+import datadog.gradle.plugin.HostPlatform
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.module.internal-library'
+  id 'dd-trace-java.jmh-conventions'
+}
+
+ext {
+}
+
+// currently, only linux binaries are included
+def coverageEnabled = HostPlatform.isLinux()
+minimumInstructionCoverage = coverageEnabled ? 0.5 : 0
+minimumBranchCoverage = coverageEnabled ? 0.4 : 0
+
+excludedClassesCoverage += [
+  // enums with no additional functionality
+  'com.datadog.profiling.controller.ddprof.Arch',
+  'com.datadog.profiling.controller.ddprof.OperatingSystem',
+  'com.datadog.profiling.ddprof.DatadogProfilingIntegration',
+  'com.datadog.profiling.ddprof.DatadogProfilerConfig',
+  // --
+  'com.datadog.profiling.ddprof.DatadogProfiler.Singleton',
+  // although it is quite well covered jacoco complains about branch coverage due to exception handlers
+  'com.datadog.profiling.ddprof.DatadogProfilerRecording',
+  'com.datadog.profiling.ddprof.DatadogProfilerRecordingData',
+]
+
+// TODO: Cover these classes, then remove them from the coverage baseline (APMLP-2263)
+excludedClassesBranchCoverage += [
+  'com.datadog.profiling.ddprof.DatadogProfilingScope',
+  'com.datadog.profiling.ddprof.QueueTimeTracker',
+]
+excludedClassesInstructionCoverage += [
+  'com.datadog.profiling.ddprof.DatadogProfilingIntegration.NoOpEndpointTracker',
+  'com.datadog.profiling.ddprof.QueueTimeTracker',
+]
+
+dependencies {
+  api project(':dd-java-agent:agent-profiling:profiling-controller')
+  api project(':dd-java-agent:agent-profiling:profiling-utils')
+  api project(path: ':dd-java-agent:ddprof-lib', configuration: 'shadow')
+
+  annotationProcessor libs.autoservice.processor
+  compileOnly libs.autoservice.annotation
+
+  implementation libs.slf4j
+
+  testImplementation libs.bundles.jmc
+  testImplementation libs.bundles.junit5
+  testImplementation libs.bundles.mockito
+  testImplementation group: 'org.mockito', name: 'mockito-inline', version: '4.11.0'
+}
+
+
+jmh {
+  jmhVersion = libs.versions.jmh.get()
+  duplicateClassesStrategy = DuplicatesStrategy.EXCLUDE
+  failOnError = false
+  forceGC = true
+  if (project.hasProperty('jmhIncludes')) {
+    includes = [project.jmhIncludes]
+  }
+  if (project.hasProperty('jmhProf')) {
+    profilers = [project.jmhProf]
+  }
+}
+
+configurations.configureEach {
+  resolutionStrategy.cacheChangingModulesFor 0, 'seconds'
+}
+
+[JavaCompile, GroovyCompile].each {
+  tasks.withType(it).configureEach {
+    // Disable '-processing' because some annotations are not claimed.
+    // Disable '-options' because we are compiling for java8 without specifying bootstrap - intentionally.
+    // Disable '-path' because we do not have some of the paths seem to be missing.
+    options.compilerArgs.addAll(['-Xlint:all,-processing,-options,-path'/*, '-Werror'*/])
+  }
+}

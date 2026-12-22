@@ -1,0 +1,36 @@
+plugins {
+  id 'dd-trace-java.smoke-test-app'
+  id 'dd-trace-java.module.smoke-test'
+  id 'java-test-fixtures'
+}
+
+description = 'SpringBoot Java 11 Smoke Tests.'
+
+testJvmConstraints {
+  minJavaVersion = JavaVersion.VERSION_11
+}
+
+smokeTestApp {
+  gradleApp {
+    taskName = 'bootJar'
+    artifactPath = 'libs/springboot-java-11-smoketest.jar'
+    sysProperty = 'datadog.smoketest.springboot.shadowJar.path'
+  }
+  projectJar('iastUtil11Jar', project(':dd-smoke-tests:iast-util:iast-util-11'))
+}
+
+dependencies {
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+  testImplementation testFixtures(project(":dd-smoke-tests:iast-util:iast-util-11"))
+  testImplementation testFixtures(project(':dd-smoke-tests:iast-util'))
+}
+
+spotless {
+  java {
+    target "**/*.java"
+  }
+
+  groovyGradle {
+    target '*.gradle', "**/*.gradle"
+  }
+}

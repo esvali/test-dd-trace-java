@@ -1,0 +1,22 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    group = 'javax.mail'
+    module = 'javax.mail-api'
+    versions = '[1.4.4, ]'
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  testRuntimeOnly project(':dd-java-agent:instrumentation:datadog:asm:iast-instrumenter')
+  compileOnly 'javax.mail:javax.mail-api:1.4.4'
+  compileOnly 'com.sun.mail:javax.mail:1.4.4'
+  testImplementation 'com.sun.mail:javax.mail:1.4.4'
+  compileOnly 'javax.activation:activation:1.1.1'
+  testImplementation 'javax.activation:activation:1.1.1'
+}

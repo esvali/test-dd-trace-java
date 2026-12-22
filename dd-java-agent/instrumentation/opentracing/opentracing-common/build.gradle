@@ -1,0 +1,7 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+dependencies {
+  compileOnly group: 'io.opentracing', name: 'opentracing-util', version: '0.31.0'
+}

@@ -1,0 +1,97 @@
+plugins {
+  id 'dd-trace-java.jmh-conventions'
+  id 'java-test-fixtures'
+  id 'dd-trace-java.module.internal-library'
+  id 'dd-trace-java.conventions.testing.groovy'
+}
+
+apply from: "$rootDir/gradle/tries.gradle"
+
+minimumBranchCoverage = 0.6
+excludedClassesCoverage += ['datadog.trace.agent.tooling.*']
+
+sourceSets {
+  register("test_java11") {
+    java {
+      srcDirs = [file('src/test/java11')]
+    }
+  }
+  register("test_java21") {
+    java {
+      srcDirs = [file('src/test/java21')]
+    }
+  }
+  named("test") {
+    compileClasspath += sourceSets.test_java11.output
+    runtimeClasspath += sourceSets.test_java11.output
+    compileClasspath += sourceSets.test_java21.output
+    runtimeClasspath += sourceSets.test_java21.output
+  }
+}
+
+configurations {
+  consumable("buildTimeInstrumentationToolingPlugins") {
+    extendsFrom runtimeElements
+  }
+
+  named("test_java11Implementation") {
+    extendsFrom testImplementation
+  }
+}
+
+dependencies {
+  api(project(':dd-java-agent:agent-bootstrap')) {
+    exclude group: 'com.datadoghq', module: 'agent-logging'
+  }
+  api group: 'com.blogspot.mydailyjava', name: 'weak-lock-free', version: '0.17'
+  api libs.asm
+  api libs.bytebuddy
+  api libs.bytebuddyagent
+
+  testImplementation project(':dd-java-agent:testing')
+  testImplementation libs.bytebuddy
+  testImplementation libs.bundles.junit5
+  testImplementation libs.bundles.mockito
+  testImplementation group: 'com.google.guava', name: 'guava-testlib', version: '20.0'
+
+  jmhImplementation("org.springframework.boot:spring-boot-starter-web:2.7.18")
+}
+
+jmh {
+  jmhVersion = libs.versions.jmh.get()
+  includeTests = true
+}
+
+tasks.named("compileJava") { dependsOn 'generateClassNameTries' }
+tasks.named("sourcesJar") { dependsOn 'generateClassNameTries' }
+
+tasks.named("compileJmhJava") { dependsOn tasks.named("compileTestJava") }
+tasks.named("forbiddenApisJmh") { ignoreFailures = true }
+
+tasks.named("compileTestJava") { dependsOn('generateTestClassNameTries') }
+
+tasks.named("compileTest_java11Java") {
+  configureCompiler(it, JavaVersion.VERSION_11)
+}
+
+tasks.named("jmh") {
+  dependsOn(tasks.named("compileTestJava"))
+  outputs.upToDateWhen { false }
+}
+
+tasks.named("jmhJar", Jar) {
+  // includeTests also brings in the test InstrumenterModule services file; drop it so only
+  // the jmh benchmark instrumentations are registered, regardless of copy order
+  def testResourcesDir = sourceSets.test.output.resourcesDir.toPath()
+  filesMatching("META-INF/services/datadog.trace.agent.tooling.InstrumenterModule") {
+    if (it.file.toPath().startsWith(testResourcesDir)) {
+      it.exclude()
+    }
+  }
+}
+
+tasks.withType(Test).configureEach {
+  // same setting as AgentInstaller to avoid spurious agent-tooling test failures
+  // caused by ConfigTransformSpockExtension installing byte-buddy during testing
+  jvmArgs += ["-Dnet.bytebuddy.raw=true"]
+}

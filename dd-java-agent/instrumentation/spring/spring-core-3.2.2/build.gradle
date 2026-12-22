@@ -1,0 +1,28 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    group = 'org.springframework'
+    module = 'spring-core'
+    versions = '[3.2.2.RELEASE,]'
+    assertInverse = true
+  }
+  pass {
+    name = 'async-propagation-suppression'
+    skipFromReport = true
+    group = 'org.springframework'
+    module = 'spring-core'
+    versions = '4.3.25.RELEASE'
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  compileOnly group: 'org.springframework', name: 'spring-beans', version: '3.2.2.RELEASE'
+  testImplementation group: 'org.springframework', name: 'spring-beans', version: '3.2.2.RELEASE'
+  testRuntimeOnly project(':dd-java-agent:instrumentation:datadog:asm:iast-instrumenter')
+  latestDepTestImplementation group: 'org.unbescape', name: 'unbescape', version: '+'
+}

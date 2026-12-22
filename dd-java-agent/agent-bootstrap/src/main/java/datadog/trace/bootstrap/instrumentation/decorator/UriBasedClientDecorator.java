@@ -1,0 +1,42 @@
+package datadog.trace.bootstrap.instrumentation.decorator;
+
+import static datadog.context.propagation.Propagators.defaultPropagator;
+import static datadog.trace.api.KnownTags.PEER_HOSTNAME;
+import static datadog.trace.bootstrap.instrumentation.api.AgentTracer.traceConfig;
+
+import datadog.context.Context;
+import datadog.context.propagation.CarrierSetter;
+import datadog.trace.api.Config;
+import datadog.trace.api.datastreams.DataStreamsContext;
+import datadog.trace.bootstrap.instrumentation.api.AgentSpan;
+import datadog.trace.bootstrap.instrumentation.api.OtelHttpSemantics;
+import java.net.URI;
+import javax.annotation.Nonnull;
+
+public abstract class UriBasedClientDecorator extends ClientDecorator {
+  private static final boolean OTEL_SEMANTICS = Config.get().isTraceOtelSemanticsEnabled();
+
+  public void onURI(@Nonnull final AgentSpan span, @Nonnull final URI uri) {
+    String host = uri.getHost();
+    if (null != host && !host.isEmpty()) {
+      span.setTag(PEER_HOSTNAME, host);
+      if (Config.get().isHttpClientSplitByDomain() && host.charAt(0) >= 'A') {
+        span.setServiceName(host, component());
+      }
+      // Port tagging must follow domain splitting so split-by-tags keeps its precedence.
+      int port = OTEL_SEMANTICS ? OtelHttpSemantics.serverPort(uri) : uri.getPort();
+      if (port > 0) {
+        setPeerPort(span, port);
+      }
+    }
+  }
+
+  public <C> void injectContext(Context context, final C request, CarrierSetter<C> setter) {
+    // Add additional default DSM context for HTTP clients if missing but DSM is enabled
+    if (DataStreamsContext.fromContext(context) == null && traceConfig().isDataStreamsEnabled()) {
+      context = context.with(DataStreamsContext.forHttpClient());
+    }
+    // Inject context into carrier
+    defaultPropagator().inject(context, request, setter);
+  }
+}

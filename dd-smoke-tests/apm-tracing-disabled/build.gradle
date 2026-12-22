@@ -1,0 +1,30 @@
+plugins {
+  id 'dd-trace-java.smoke-test-app'
+  id 'dd-trace-java.module.smoke-test'
+  id 'java-test-fixtures'
+}
+
+description = 'ASM Standalone Billing Tests.'
+
+smokeTestApp {
+  gradleApp {
+    taskName = 'bootJar'
+    artifactPath = 'libs/apm-tracing-disabled-smoketest.jar'
+    sysProperty = 'datadog.smoketest.springboot.shadowJar.path'
+  }
+}
+
+dependencies {
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+  testImplementation(testFixtures(project(":dd-smoke-tests:iast-util")))
+}
+
+spotless {
+  java {
+    target "**/*.java"
+  }
+
+  groovyGradle {
+    target '*.gradle', "**/*.gradle"
+  }
+}

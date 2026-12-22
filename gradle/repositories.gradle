@@ -1,0 +1,49 @@
+repositories {
+  mavenLocal()
+  if (project.rootProject.name != "dd-trace-java" && project.rootProject.name != "buildSrc") {
+    logger.lifecycle("Using maven repository proxy: " + project.rootProject.findProperty("mavenRepositoryProxy"))
+  }
+  if (project.rootProject.hasProperty("mavenRepositoryProxy")) {
+    maven {
+      url project.rootProject.property("mavenRepositoryProxy")
+      allowInsecureProtocol = true
+    }
+  }
+  // TODO: temporary fix for Maven Central rate limiting
+  else {
+    mavenCentral()
+  }
+  // add maven central repository for snapshot dependencies
+  maven {
+    content {
+      includeGroup "com.datadoghq"
+      includeGroup "io.sqreen"
+    }
+    mavenContent {
+      snapshotsOnly()
+    }
+    // see https://central.sonatype.org/publish/publish-portal-snapshots/#consuming-via-gradle
+    url = 'https://central.sonatype.com/repository/maven-snapshots/'
+  }
+  maven {
+    url = 'https://packages.confluent.io/maven/'
+    content {
+      includeGroupAndSubgroups "io.confluent"
+      includeGroupAndSubgroups "org.apache.kafka"
+    }
+  }
+  maven {
+    url = 'https://repo.spring.io/milestone'
+    content {
+      includeGroupAndSubgroups "org.springframework"
+    }
+  }
+  // Hosts gradle-tooling-api, used by build-logic:smoke-test-app to run nested
+  // Gradle builds for smoke-test applications pinned to older Gradle versions.
+  maven {
+    url = 'https://repo.gradle.org/gradle/libs-releases'
+    content {
+      includeGroup "org.gradle"
+    }
+  }
+}

@@ -1,0 +1,43 @@
+plugins {
+  id 'dd-trace-java.smoke-test-app'
+  id 'dd-trace-java.module.smoke-test'
+}
+
+description = 'SpringBoot Open Liberty Smoke Tests'
+
+dependencies {
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+}
+
+def jarName = "demo-open-liberty-app.jar"
+
+smokeTestApp {
+  javaLauncher = javaToolchains.launcherFor {
+    languageVersion = JavaLanguageVersion.of(8)
+  }
+  mavenApp {
+    taskName = 'mvnStage'
+    artifactPath = "target/${jarName}"
+    sysProperty = 'datadog.smoketest.openliberty.jar.path'
+    mavenOpts = '-Xmx512M'
+  }
+}
+
+tasks.named("compileTestGroovy", GroovyCompile) {
+  dependsOn 'mvnStage'
+  outputs.upToDateWhen {
+    !tasks.named('mvnStage').get().didWork
+  }
+}
+
+spotless {
+  java {
+    target fileTree("$projectDir/application") {
+      include "**/*.java"
+    }
+  }
+
+  groovyGradle {
+    target '*.gradle', "**/*.gradle"
+  }
+}

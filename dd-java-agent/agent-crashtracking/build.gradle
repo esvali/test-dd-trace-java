@@ -1,0 +1,34 @@
+plugins {
+  id 'dd-trace-java.module.internal-library'
+}
+
+// The functionality is tested in dd-smoke-tests/crashtracking
+
+minimumBranchCoverage = 0.0
+minimumInstructionCoverage = 0.0
+excludedClassesCoverage += ['com.datadog.crashtracking.*']
+
+tasks.withType(Test).configureEach { subTask ->
+  dependsOn ':dd-java-agent:shadowJar'
+}
+
+dependencies {
+  implementation libs.slf4j
+  implementation project(':communication')
+  implementation project(':internal-api')
+  implementation project(':products:metrics:metrics-lib')
+  implementation project(':utils:container-utils')
+  implementation project(':utils:queue-utils')
+  implementation project(':utils:version-utils')
+  implementation project(path: ':dd-java-agent:ddprof-lib', configuration: 'shadow')
+
+  implementation libs.datadog.okhttp
+  implementation libs.moshi
+
+  testImplementation libs.bundles.junit5
+  testImplementation libs.bundles.mockito
+  testImplementation libs.assertj.core
+  testImplementation libs.json.unit.assertj
+  testImplementation libs.jackson.databind
+  testImplementation libs.okhttp3.mockwebserver
+}

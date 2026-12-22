@@ -1,0 +1,140 @@
+plugins {
+  id 'dd-trace-java.module.product-subsystem'
+  id 'dd-trace-java.jmh-conventions'
+  id 'dd-trace-java.version-file'
+  id 'dd-trace-java.testcontainers'
+}
+
+description = 'dd-trace-core'
+
+minimumBranchCoverage = 0.5
+minimumInstructionCoverage = 0.6
+excludedClassesCoverage += [
+  'datadog.trace.civisibility.interceptor.CiVisibilityTelemetryInterceptor',
+  'datadog.trace.civisibility.writer.ddintake.CiTestCovMapperV2.PayloadV2',
+  'datadog.trace.common.writer.ddintake.DDIntakeMapperDiscovery',
+  'datadog.trace.common.writer.ListWriter',
+  'datadog.trace.common.writer.DDAgentWriter.DDAgentWriterBuilder',
+  'datadog.trace.common.sampling.PrioritySampling',
+  'datadog.trace.core.scopemanager.ScopeInterceptor.DelegatingScope',
+  'datadog.trace.common.writer.RemoteMapper.NoopRemoteMapper',
+  'datadog.trace.core.monitor.DDAgentStatsDConnection',
+  'datadog.trace.core.monitor.LoggingStatsDClient',
+  'datadog.trace.core.PendingTraceBuffer.DelayingPendingTraceBuffer.CommandElement',
+  'datadog.trace.core.StatusLogger',
+  // covered with CI Visibility smoke tests
+  'datadog.trace.core.StreamingTraceCollector',
+  // covered with CI Visibility smoke tests
+  'datadog.trace.core.StreamingTraceCollector.Factory',
+  'datadog.trace.core.scopemanager.ContinuableScopeManager.ScopeCheckpoint',
+  'datadog.trace.core.scopemanager.ContinuableScopeManager.ScopeStackThreadLocal',
+  'datadog.trace.core.scopemanager.SingleContinuation',
+  // FIXME: more test coverage needed
+  'datadog.trace.core.CoreTracer',
+  'datadog.trace.core.CoreTracer.1',
+  'datadog.trace.core.DDSpan.1',
+  'datadog.trace.core.tagprocessor.QueryObfuscator.1',
+  'datadog.trace.common.writer.TraceProcessingWorker.NonDaemonTraceSerializingHandler',
+  // Interface with an empty defender method
+  'datadog.trace.core.propagation.HttpCodec.Extractor',
+  'datadog.trace.llmobs.writer.ddintake.LLMObsSpanMapper',
+  'datadog.trace.llmobs.writer.ddintake.LLMObsSpanMapper.PayloadV1',
+  // FIXME(DSM): test coverage needed
+  'datadog.trace.core.datastreams.DataStreamContextInjector',
+  'datadog.trace.common.sampling.TraceSamplingRules.RuleAdapter',
+  'datadog.trace.common.sampling.SpanSamplingRules.RuleAdapter',
+  'datadog.trace.core.TracingConfigPoller.SamplingRuleTagEntry',
+  'datadog.trace.core.TracingConfigPoller.TracingSamplingRule',
+  'datadog.trace.core.TracingConfigPoller.TracingSamplingRules',
+  'datadog.trace.core.TracingConfigPoller.TracingSamplingRulesAdapter',
+  'datadog.trace.core.TracingConfigPoller.Updater',
+  // covered with dd-trace-core/src/test/groovy/datadog/trace/core/datastreams/CheckpointerTest.groovy
+  'datadog.trace.core.datastreams.DefaultDataStreamsMonitoring',
+  // no-op
+  'datadog.trace.core.datastreams.DisabledDataStreamsMonitoring',
+  // pojo
+  'datadog.trace.core.datastreams.DataStreamsTransactionExtractors.DataStreamsTransactionExtractorImpl',
+  // it's a private inner class. Tested indirectly via deserialize in DataStreamsTransactionExtractorsTest
+  'datadog.trace.core.datastreams.DataStreamsTransactionExtractors.JsonDataStreamsTransactionExtractor',
+  // TODO CorePropagation will be removed during context refactoring
+  'datadog.trace.core.propagation.CorePropagation',
+  // TODO DSM propagator will be tested once fully migrated
+  'datadog.trace.core.datastreams.DataStreamPropagator',
+  // send() requires live HTTP/2 server
+  'datadog.trace.core.otlp.common.OtlpGrpcSender',
+  // exception holder; status codes covered by OtlpGrpcSenderTest
+  'datadog.trace.core.otlp.common.OtlpGrpcStatusException',
+  // covered by OTLP system-tests
+  'datadog.trace.core.otlp.logs.OtlpLogsService',
+  'datadog.trace.core.otlp.metrics.OtlpMetricsSenderFactory',
+  'datadog.trace.core.otlp.metrics.OtlpMetricsService'
+]
+
+addTestSuite('traceAgentTest')
+
+tasks.named('forkedTest', Test) {
+  // Needed for FootprintForkedTest on Java 17
+  jvmArgs += ['-Djol.magicFieldOffset=true']
+}
+
+dependencies {
+  testContainerImage(image('registry.ddbuild.io/images/mirror/dd-apm-test-agent/ddapm-test-agent:v1.64.1', 'test.ddapm.agent.image'))
+  traceAgentTestContainerImage(image('datadog/agent:7.40.1', 'test.datadog.agent.image'))
+
+  api project(':dd-trace-api')
+  api project(':communication')
+  api project(':internal-api')
+  api project(':products:metrics:metrics-agent')
+  // Note: dd-trace-core should NOT depend on metrics-lib directly
+  // metrics-lib (with sketches-java) is bundled in metrics-agent shadowJar
+  // and loaded from the metrics/ directory in the agent jar
+  implementation project(':components:json')
+  implementation project(':utils:container-utils')
+  implementation project(':utils:socket-utils')
+  implementation project(':utils:logging-utils')
+  implementation project(':utils:queue-utils')
+  // for OTLP support
+  // shadow: the OTel API is already relocated to datadog.trace.bootstrap.otel.api, as in agent-jmxfetch
+  compileOnly project(path: ':dd-java-agent:agent-otel:otel-bootstrap', configuration: 'shadow')
+  // for span exception debugging
+  compileOnly project(':dd-java-agent:agent-debugger:debugger-bootstrap')
+
+  implementation libs.slf4j
+  implementation libs.moshi
+  implementation libs.jctools
+  implementation libs.re2j
+
+  // sketches-java is shared
+  compileOnly group: 'com.datadoghq', name: 'sketches-java', version: '0.8.3'
+
+  jmhImplementation(libs.jctools)
+
+  // We have autoservices defined in test subtree, looks like we need this to be able to properly rebuild this
+  testAnnotationProcessor libs.autoservice.processor
+  testCompileOnly libs.autoservice.annotation
+
+  testImplementation project(':dd-java-agent:testing')
+  testImplementation libs.bundles.mockito
+  testImplementation project(path: ':dd-java-agent:agent-otel:otel-bootstrap', configuration: 'shadow')
+  testImplementation project(':remote-config:remote-config-core')
+  testImplementation project(':products:metrics:metrics-lib')
+  testImplementation group: 'org.msgpack', name: 'msgpack-core', version: '0.8.20'
+  testImplementation group: 'org.msgpack', name: 'jackson-dataformat-msgpack', version: '0.8.20'
+  testImplementation group: 'org.openjdk.jol', name: 'jol-core', version: '0.17'
+  testImplementation group: 'commons-codec', name: 'commons-codec', version: '1.3'
+  testImplementation group: 'com.amazonaws', name: 'aws-lambda-java-events', version:'3.11.0'
+  testImplementation group: 'com.google.protobuf', name: 'protobuf-java', version: '3.14.0'
+  testImplementation libs.jnr.unixsocket
+  testImplementation libs.okhttp3.mockwebserver
+  testImplementation libs.testcontainers
+  testImplementation project(':utils:test-junit-utils')
+  testImplementation project(':utils:test-junit-converter-utils')
+  testImplementation testFixtures(project(':internal-api'))
+
+  traceAgentTestImplementation libs.testcontainers
+}
+
+jmh {
+  jmhVersion = libs.versions.jmh.get()
+  duplicateClassesStrategy = DuplicatesStrategy.EXCLUDE
+}

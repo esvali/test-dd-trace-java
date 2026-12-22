@@ -1,0 +1,48 @@
+import java.time.Duration
+import java.time.temporal.ChronoUnit
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.module.smoke-test'
+}
+
+description = 'Gradle Daemon Instrumentation Smoke Tests.'
+
+dependencies {
+  testImplementation gradleTestKit()
+  testImplementation project(':dd-smoke-tests:backend-mock')
+  testImplementation project(':internal-api')
+  testImplementation project(':dd-java-agent:agent-ci-visibility:civisibility-test-fixtures')
+}
+
+tasks.named("test", Test) {
+  // Gradle 4.10.3's native-platform crashes on Linux when restoring non-ASCII environment values, so remove all non-ASCII chars.
+  ["CI_COMMIT_TITLE", "CI_COMMIT_MESSAGE", "CI_COMMIT_DESCRIPTION"].each { name ->
+    String value = environment[name]
+    if (value != null) {
+      environment[name] = value.replaceAll("[^\\p{ASCII}]", "")
+    }
+  }
+
+  testLogging {
+    events "passed", "skipped", "failed", "standardOut", "standardError"
+  }
+
+  // Match CI tier_l RUNTIME_AVAILABLE_PROCESSORS_OVERRIDE=4 while keeping per-class TestKit
+  // daemons isolated across forks. Include only concrete *SmokeTest classes so abstract bases and
+  // helper classes do not consume round-robin worker slots across the 4 parallel forks. Keep
+  // fixture regeneration serial so tests writing shared events.ftl/coverages.ftl fixtures do not
+  // race.
+  include '**/*SmokeTest.class'
+  exclude '**/Abstract*.class'
+  def generatingFixtures = providers.environmentVariable('GENERATE_TEST_FIXTURES').isPresent()
+  maxParallelForks = generatingFixtures ? 1 : 4
+
+  // Overriding the default timeout as Gradle smoke tests might run for a longer duration.
+  timeout = Duration.of(25, ChronoUnit.MINUTES)
+
+  if (project.hasProperty("mavenRepositoryProxy")) {
+    // propagate proxy URL to tests, to then propagate it to nested Gradle builds
+    environment "MAVEN_REPOSITORY_PROXY", project.property("mavenRepositoryProxy")
+  }
+}

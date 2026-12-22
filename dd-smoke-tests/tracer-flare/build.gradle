@@ -1,0 +1,27 @@
+plugins {
+  id 'dd-trace-java.module.smoke-test'
+}
+
+description = 'Tracer Flare Smoke Tests.'
+
+tasks.named("jar", Jar) {
+  manifest {
+    attributes('Main-Class': 'datadog.smoketest.flare.SimpleApp')
+  }
+}
+
+dependencies {
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+}
+
+tasks.withType(Test).configureEach {
+  dependsOn "jar"
+
+  jvmArgumentProviders.add(new CommandLineArgumentProvider() {
+      @Override
+      Iterable<String> asArguments() {
+        def jarTask = tasks.named('jar', Jar).get()
+        return ["-Ddatadog.smoketest.tracer-flare.jar.path=${jarTask.archiveFile.get()}"]
+      }
+    })
+}

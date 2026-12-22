@@ -1,0 +1,75 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.module.smoke-test'
+}
+
+description = 'SpringBoot Smoke Tests.'
+
+// The standard spring-boot plugin doesn't play nice with our project
+// so we'll build a fat jar instead
+tasks.named("jar", Jar) {
+  manifest {
+    attributes('Main-Class': 'datadog.smoketest.appsec.springboot.SpringbootApplication')
+  }
+}
+
+dependencies {
+  implementation project(':dd-trace-api')
+  implementation group: 'org.springframework.boot', name: 'spring-boot-starter-web', version: '2.6.0'
+  implementation(group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: '2.6.0')
+  implementation group: 'com.h2database', name: 'h2', version: '2.1.212'
+
+  // Used by AIGuardController to set user/session tags on the local root span via the active OT span
+  implementation group: 'io.opentracing', name: 'opentracing-api', version: '0.32.0'
+  implementation group: 'io.opentracing', name: 'opentracing-util', version: '0.32.0'
+
+  // SCA reachability smoke test target: junrar 7.5.5 is vulnerable under GHSA-hf5p-q87m-crj7
+  implementation group: 'com.github.junrar', name: 'junrar', version: '7.5.5'
+
+  // file upload
+  implementation group: 'commons-fileupload', name: 'commons-fileupload', version: '1.5'
+
+  // ssrf
+  implementation group: 'commons-httpclient', name: 'commons-httpclient', version: '2.0'
+  implementation group: 'org.apache.httpcomponents', name: 'httpclient', version: '4.0'
+  implementation group: 'com.squareup.okhttp', name: 'okhttp', version: '2.2.0'
+  implementation group: 'com.squareup.okhttp3', name: 'okhttp', version: '3.0.0'
+
+  testImplementation project(':dd-smoke-tests:appsec')
+}
+
+tasks.withType(Test).configureEach {
+  def shadowJarTask = tasks.named('shadowJar', ShadowJar)
+  dependsOn shadowJarTask
+
+  jvmArgumentProviders.add(new CommandLineArgumentProvider() {
+      @Override
+      Iterable<String> asArguments() {
+        return shadowJarTask.map { ["-Ddatadog.smoketest.appsec.springboot.shadowJar.path=${it.archiveFile.get()}"] }.get()
+      }
+    })
+}
+
+tasks.register('testRuntimeActivation', Test) {
+  def shadowJarTask = tasks.named('shadowJar', ShadowJar)
+  // SpringBootSmokeTest runs with AppSec activated through remote config, which is enough to cover
+  // runtime activation. OtelContextExposureSmokeTest stays inactive. The other specs test rule
+  // content that goes through the same activation, or do not use AppSec (AIGuard, SCA).
+  filter {
+    includeTestsMatching 'datadog.smoketest.appsec.SpringBootSmokeTest'
+    includeTestsMatching 'datadog.smoketest.appsec.OtelContextExposureSmokeTest'
+  }
+  jvmArgs '-Dsmoke_test.appsec.enabled=inactive'
+  jvmArgumentProviders.add(new CommandLineArgumentProvider() {
+      @Override
+      Iterable<String> asArguments() {
+        return shadowJarTask.map { ["-Ddatadog.smoketest.appsec.springboot.shadowJar.path=${it.archiveFile.get()}"] }.get()
+      }
+    })
+}
+
+tasks.named('check') {
+  dependsOn(testRuntimeActivation)
+}

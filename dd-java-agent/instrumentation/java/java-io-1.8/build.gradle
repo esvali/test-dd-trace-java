@@ -1,0 +1,33 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.call-site-instrumentation'
+}
+
+muzzle {
+  pass {
+    coreJdk()
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+addTestSuiteForDir('java11Test', 'java11Test')
+
+tasks.named("java11Test", Test) {
+  testJvmConstraints {
+    minJavaVersion = JavaVersion.VERSION_11
+  }
+}
+
+tasks.named("compileJava11TestJava", JavaCompile) {
+  configureCompiler(it, JavaVersion.VERSION_11)
+}
+tasks.named("compileJava11TestGroovy", GroovyCompile) {
+  configureCompiler(it, JavaVersion.VERSION_11)
+}
+
+dependencies {
+  testRuntimeOnly project(':dd-java-agent:instrumentation:datadog:asm:iast-instrumenter')
+  testImplementation group: 'org.apache.tomcat', name: 'tomcat-catalina', version: '9.0.56'
+  testImplementation libs.bundles.mockito
+  java11TestImplementation sourceSets.test.output
+}

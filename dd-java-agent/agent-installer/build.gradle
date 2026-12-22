@@ -1,0 +1,72 @@
+plugins {
+  id 'dd-trace-java.module.internal-library'
+}
+
+minimumBranchCoverage = 0.6
+excludedClassesCoverage += ['datadog.trace.agent.tooling.*']
+
+sourceSets {
+  "main_java11" {
+    java.srcDirs "${project.projectDir}/src/main/java11"
+  }
+  "main_java25" {
+    java.srcDirs "${project.projectDir}/src/main/java25"
+  }
+}
+
+dependencies {
+  api project(':dd-java-agent:agent-tooling')
+
+  implementation project(':dd-java-agent:agent-otel:otel-tooling')
+
+  implementation libs.jna.core
+
+  compileOnly project(':dd-trace-core')
+  compileOnly project(':dd-java-agent:agent-crashtracking')
+  compileOnly project(':dd-java-agent:agent-jmxfetch')
+  compileOnly project(':dd-java-agent:agent-profiling')
+  compileOnly project(':dd-java-agent:agent-profiling:profiling-controller')
+  compileOnly project(':products:metrics:metrics-lib')
+
+  testImplementation project(':dd-java-agent:testing')
+  testImplementation libs.bundles.mockito
+}
+
+tasks.named("compileMain_java11Java", JavaCompile) {
+  // Loaded reflectively only on Java 9+, so this can target Java 9 and restore --release.
+  configureCompiler(it, JavaVersion.VERSION_1_8, "Uses the ClassFileTransformer Module overload (Java 9+) at Java 8 bytecode")
+}
+
+tasks.named("compileMain_java25Java", JavaCompile) {
+  // Loaded reflectively only on Java 22+, so this can target Java 22 and restore --release
+  // after confirming the implementation uses only the Java 22 FFM surface.
+  configureCompiler(it, JavaVersion.VERSION_1_8, "Uses Foreign Function & Memory API (java.lang.foreign, Java 22+) at Java 8 bytecode")
+}
+
+dependencies {
+  // Wire the Java-version-specific source sets into this project without publishing
+  // their raw output:
+  //
+  // - each additional source set compiles against the main output and only the
+  //   dependencies it needs
+  // - their compiled outputs stay visible to tests through `testImplementation`
+  // - their compiled outputs are folded into this project's jar by the jar task below
+  //
+  // Main code loads these classes reflectively at agent runtime, so downstream
+  // consumers should get them from the agent-installer jar. Do not add these
+  // outputs to `runtimeOnly`: `runtimeElements` publishes both the jar artifact
+  // and runtime dependencies. Publishing the raw outputs there would expose the
+  // same classes twice, once from the jar and once from the class directories.
+  main_java11CompileOnly project(':dd-java-agent:agent-tooling')
+  main_java11CompileOnly sourceSets.main.output
+  testImplementation sourceSets.main_java11.output
+
+  main_java25CompileOnly project(':dd-trace-core')
+  main_java25CompileOnly sourceSets.main.output
+  testImplementation sourceSets.main_java25.output
+}
+
+tasks.named("jar", Jar) {
+  from sourceSets.main_java11.output
+  from sourceSets.main_java25.output
+}

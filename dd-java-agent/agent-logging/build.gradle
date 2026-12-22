@@ -1,0 +1,29 @@
+plugins {
+  id 'dd-trace-java.module.internal-library'
+}
+
+excludedClassesCoverage += [
+  // Contains no code
+  'datadog.trace.logging.simplelogger.SLCompatSettings.Names',
+  'datadog.trace.logging.simplelogger.SLCompatSettings.Keys',
+  'datadog.trace.logging.simplelogger.SLCompatSettings.Defaults',
+  // Can't test fallback path
+  'datadog.trace.logging.simplelogger.SLCompatSettings.ResourceStreamPrivilegedAction',
+  'datadog.trace.logging.simplelogger.SLCompatSettings.DTFormatter',
+  // Only wires up the logging
+  'datadog.slf4j.impl.StaticLoggerBinder',
+  'datadog.slf4j.impl.StaticMarkerBinder',
+  'datadog.slf4j.impl.StaticMDCBinder',
+  'datadog.trace.logging.ddlogger.DDLoggerFactory',
+  'datadog.trace.logging.simplelogger.SLCompatFactory',
+  'datadog.trace.logging.simplelogger.SLCompatSettings',
+  'datadog.trace.logging.PrintStreamWrapper',
+  'datadog.trace.logging.LogReporter',
+]
+
+dependencies {
+  // This is fine since this project is shadowed into the agent-jar by dd-java-agent:agent-bootstrap
+  api libs.slf4j
+  api project(':internal-api')
+  implementation project(':components:json')
+}

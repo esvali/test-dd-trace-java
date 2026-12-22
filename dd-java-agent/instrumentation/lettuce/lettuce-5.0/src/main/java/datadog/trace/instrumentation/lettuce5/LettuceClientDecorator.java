@@ -1,0 +1,83 @@
+package datadog.trace.instrumentation.lettuce5;
+
+import static datadog.trace.api.KnownTags.DB_REDIS_DBINDEX;
+
+import datadog.trace.api.naming.SpanNaming;
+import datadog.trace.bootstrap.instrumentation.api.AgentSpan;
+import datadog.trace.bootstrap.instrumentation.api.InternalSpanTypes;
+import datadog.trace.bootstrap.instrumentation.api.UTF8BytesString;
+import datadog.trace.bootstrap.instrumentation.decorator.DBTypeProcessingDatabaseClientDecorator;
+import io.lettuce.core.RedisURI;
+import io.lettuce.core.protocol.RedisCommand;
+
+public class LettuceClientDecorator extends DBTypeProcessingDatabaseClientDecorator<RedisURI> {
+  public static final CharSequence REDIS_CLIENT = UTF8BytesString.create("redis-client");
+  public static final LettuceClientDecorator DECORATE = new LettuceClientDecorator();
+  public static final CharSequence OPERATION_NAME =
+      UTF8BytesString.create(SpanNaming.instance().namingSchema().cache().operation("redis"));
+  private static final String SERVICE_NAME =
+      SpanNaming.instance().namingSchema().cache().service("redis");
+
+  @Override
+  protected String[] instrumentationNames() {
+    return new String[] {"lettuce"};
+  }
+
+  @Override
+  protected String service() {
+    return SERVICE_NAME;
+  }
+
+  @Override
+  protected CharSequence component() {
+    return REDIS_CLIENT;
+  }
+
+  @Override
+  protected CharSequence spanType() {
+    return InternalSpanTypes.REDIS;
+  }
+
+  @Override
+  protected String dbType() {
+    return "redis";
+  }
+
+  @Override
+  protected String dbUser(final RedisURI connection) {
+    return null;
+  }
+
+  @Override
+  protected String dbInstance(final RedisURI connection) {
+    return null;
+  }
+
+  @Override
+  protected String dbHostname(RedisURI redisURI) {
+    return redisURI.getHost();
+  }
+
+  @Override
+  public void onConnection(final AgentSpan span, final RedisURI connection) {
+    if (connection != null) {
+      setPeerPort(span, connection.getPort());
+
+      span.setTag(DB_REDIS_DBINDEX, connection.getDatabase());
+    }
+    super.onConnection(span, connection);
+  }
+
+  public void onCommand(final AgentSpan span, final RedisCommand command) {
+    span.setResourceName(LettuceInstrumentationUtil.getCommandResourceName(command));
+  }
+
+  public String resourceNameForConnection(final RedisURI redisURI) {
+    return "CONNECT:"
+        + redisURI.getHost()
+        + ":"
+        + redisURI.getPort()
+        + "/"
+        + redisURI.getDatabase();
+  }
+}

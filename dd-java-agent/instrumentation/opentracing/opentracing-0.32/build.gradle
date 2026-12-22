@@ -1,0 +1,24 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    module = 'opentracing-util'
+    group = 'io.opentracing'
+    versions = '[0.32.0,]'
+    assertInverse = true
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  implementation project(':dd-java-agent:instrumentation:opentracing:opentracing-common')
+
+  compileOnly group: 'io.opentracing', name: 'opentracing-util', version: '0.32.0'
+
+  testImplementation group: 'io.opentracing', name: 'opentracing-util', version: '0.32.0'
+
+  latestDepTestImplementation group: 'io.opentracing', name: 'opentracing-util', version: '+'
+}

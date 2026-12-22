@@ -1,0 +1,83 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    group = 'org.springframework'
+    module = 'spring-context'
+    versions = "[3.1.0.RELEASE,6)"
+    // assertInverse = true
+  }
+  pass {
+    group = 'org.springframework'
+    module = 'spring-context'
+    versions = "[6,)"
+    javaVersion = "17"
+    // assertInverse = true
+  }
+}
+
+addTestSuite('latestDepTest')
+addTestSuiteForDir('spring6Test', 'test')
+addTestSuiteForDir('latestSpring5Test', 'test')
+
+["compileSpring6TestJava", "compileLatestDepTestJava"].each { name ->
+  tasks.named(name, JavaCompile) {
+    configureCompiler(it, JavaVersion.VERSION_17)
+  }
+}
+
+["compileSpring6TestGroovy", "compileLatestDepTestGroovy"].each { name ->
+  tasks.named(name, GroovyCompile) {
+    configureCompiler(it, JavaVersion.VERSION_17)
+  }
+}
+
+["spring6Test", "spring6ForkedTest", "latestDepTest", "latestDepForkedTest"].each { name ->
+  tasks.named(name, Test) {
+    jvmArgs("--add-opens", "java.base/java.util=ALL-UNNAMED")
+  }
+}
+
+dependencies {
+  // choose a recent version so that we can test both lambdas (JDK8)
+  // @Async requires proxying and older versions can't read classfile versions > 51
+  // we muzzle older versions of spring anyway
+  compileOnly group: 'org.springframework', name: 'spring-context', version: '5.0.0.RELEASE'
+
+  testImplementation group: 'org.springframework', name: 'spring-context', version: '5.0.0.RELEASE'
+  testImplementation project(':dd-java-agent:instrumentation:datadog:tracing:trace-annotation')
+
+  testImplementation group: 'net.javacrumbs.shedlock', name: 'shedlock-spring', version: '4.21.0'
+  testImplementation group: 'net.javacrumbs.shedlock', name: 'shedlock-provider-jdbc-template', version: '4.21.0'
+  testImplementation group: 'com.h2database', name: 'h2', version: '1.4.199'
+  testImplementation group: 'org.springframework.boot', name: 'spring-boot-starter-data-jpa', version: '2.4.0'
+  testImplementation group: 'org.springframework.boot', name: 'spring-boot-starter-actuator', version: '2.4.0'
+
+  latestSpring5TestImplementation group: 'org.springframework', name: 'spring-context', version: '5.+'
+
+  latestSpring5TestImplementation group: 'net.javacrumbs.shedlock', name: 'shedlock-spring', version: '4.+'
+  latestSpring5TestImplementation group: 'net.javacrumbs.shedlock', name: 'shedlock-provider-jdbc-template', version: '4.+'
+  latestSpring5TestImplementation group: 'com.h2database', name: 'h2', version: '2.2.+' // 2.3+ requires Java 11
+  latestSpring5TestImplementation group: 'org.springframework.boot', name: 'spring-boot-starter-data-jpa', version: '2.+'
+
+  spring6TestImplementation group: 'org.springframework', name: 'spring-context', version: '6.0.0.RELEASE'
+  spring6TestImplementation group: 'org.springframework.boot', name: 'spring-boot-starter-data-jpa', version: '3.0.0'
+
+  latestDepTestImplementation group: 'com.h2database', name: 'h2', version: '+'
+  latestDepTestImplementation group: 'org.springframework', name: 'spring-context', version: '6.+'
+  latestDepTestImplementation group: 'org.springframework.boot', name: 'spring-boot-starter-data-jpa', version: '3.+'
+}
+
+tasks.named("latestDepTest", Test) {
+  testJvmConstraints {
+    minJavaVersion = JavaVersion.VERSION_17
+  }
+}
+
+tasks.named("spring6Test", Test) {
+  testJvmConstraints {
+    minJavaVersion = JavaVersion.VERSION_17
+  }
+}

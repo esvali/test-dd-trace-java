@@ -1,0 +1,27 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    group = 'org.eclipse.jetty'
+    module = 'jetty-server'
+    versions = '[11.0,12.0)'
+    assertInverse = true
+    javaVersion = 11
+  }
+}
+
+dependencies {
+  compileOnly(group: 'org.eclipse.jetty', name: 'jetty-server', version: '11.0.26') {
+    exclude group: 'org.slf4j', module: 'slf4j-api'
+  }
+  testImplementation(group: 'org.eclipse.jetty.toolchain', name: 'jetty-jakarta-servlet-api', version: '5.0.1')
+  testImplementation libs.bundles.mockito
+}
+
+testJvmConstraints {
+  minJavaVersion = JavaVersion.VERSION_11
+}
+
+// testing happens in the jetty-* modules

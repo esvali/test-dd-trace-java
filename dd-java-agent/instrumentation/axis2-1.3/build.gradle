@@ -1,0 +1,47 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+muzzle {
+  pass {
+    group = "org.apache.axis2"
+    module = "axis2-kernel"
+    versions = "[1.3,)"
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+tasks.named("latestDepTest", Test) {
+  testJvmConstraints {
+    minJavaVersion = JavaVersion.VERSION_17
+  }
+}
+
+configurations.configureEach {
+  // the version used by axis2 isn't available in a public repository - we don't need it, so exclude it
+  exclude group: 'org.apache.woden', module: 'woden'
+  // shut up about broken xml-api pom relocation
+  resolutionStrategy {
+    force 'xml-apis:xml-apis:1.4.01'
+  }
+}
+
+tasks.named("compileLatestDepTestGroovy", GroovyCompile) {
+  configureCompiler(it, JavaVersion.VERSION_17)
+}
+
+tasks.named("compileLatestDepTestJava", JavaCompile) {
+  configureCompiler(it, JavaVersion.VERSION_17)
+}
+
+dependencies {
+  compileOnly group: 'org.apache.axis2', name: 'axis2-kernel', version: '1.3'
+
+  testImplementation group: 'org.apache.axis2', name: 'axis2-kernel', version: '1.3'
+
+  latestDepTestImplementation group: 'org.apache.axis2', name: 'axis2-kernel', version: '+'
+  latestDepTestImplementation group: 'org.apache.axis2', name: 'axis2-transport-local', version: '+'
+  latestDepTestImplementation group: 'org.apache.axis2', name: 'axis2-transport-http', version: '+'
+  latestDepTestImplementation group: 'org.apache.axis2', name: 'axis2-adb', version: '+'
+}

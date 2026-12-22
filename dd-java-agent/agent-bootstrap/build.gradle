@@ -1,0 +1,73 @@
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.module.bootstrap-component'
+  id 'dd-trace-java.jmh-conventions'
+}
+
+// The shadowJar of this project will be injected into the JVM's bootstrap classloader
+
+tasks.named("compileJava", JavaCompile) {
+  configureCompiler(it, 8, JavaVersion.VERSION_1_8, "Need access to sun.* packages")
+}
+
+// FIXME: Improve test coverage.
+minimumBranchCoverage = 0.0
+minimumInstructionCoverage = 0.0
+
+dependencies {
+  api project(':dd-trace-api')
+  api project(':internal-api')
+  api project(':internal-api:internal-api-9')
+  api project(':dd-java-agent:agent-logging')
+  api project(':dd-java-agent:agent-debugger:debugger-bootstrap')
+  api project(':components:environment')
+  api project(':components:json')
+  api project(':products:metrics:metrics-agent')
+  api libs.instrument.java
+  api libs.slf4j
+  // ^ Generally a bad idea for libraries, but we're shadowing.
+
+  testImplementation project(':dd-java-agent:testing')
+  testImplementation group: 'com.google.guava', name: 'guava-testlib', version: '20.0'
+  testImplementation libs.bundles.junit5
+  testImplementation libs.bundles.mockito
+}
+
+// Must use Java 11 to build JFR enabled code - there is no JFR in OpenJDK 8 (revisit once JFR in Java 8 is available)
+sourceSets {
+  "main_java11" {
+    java.srcDirs "${project.projectDir}/src/main/java11"
+  }
+}
+
+tasks.named("compileMain_java11Java", JavaCompile) {
+  // Do not lift this offset: these JFR bootstrap classes run on Java 8 JFR backports.
+  configureCompiler(it, JavaVersion.VERSION_1_8, "Uses jdk.jfr module (Java 11+) at Java 8 bytecode")
+}
+
+dependencies {
+  main_java11CompileOnly project(':internal-api')
+  main_java11CompileOnly sourceSets.main.output
+}
+
+tasks.named("jar", Jar) {
+  from sourceSets.main_java11.output
+}
+
+jmh {
+  jmhVersion = libs.versions.jmh
+  duplicateClassesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+tasks.withType(Test).configureEach {
+  conditionalJvmArgs(
+    it,
+    JavaVersion.VERSION_16,
+    ['--add-opens', 'java.base/java.net=ALL-UNNAMED'] // for HostNameResolverForkedTest
+    )
+  conditionalJvmArgs(
+    it,
+    JavaVersion.VERSION_11,
+    ['--add-opens', 'jdk.jfr/jdk.jfr.events=ALL-UNNAMED'] // for JfrEventHolderInitForkedTest
+    )
+}

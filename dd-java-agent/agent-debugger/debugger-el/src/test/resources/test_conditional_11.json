@@ -1,0 +1,15 @@
+{
+  "dsl": "isEmpty(emptyStr) && isEmpty(emptyList) && isEmpty(emptyMap) && isEmpty(emptyArray) && not(isDefined(@exception))",
+  "json": {
+    "and": [
+      {"isEmpty": {"ref": "emptyStr"}},
+      {"isEmpty": {"ref": "emptyList"}},
+      {"isEmpty": {"ref": "emptyMap"}},
+      {"isEmpty": {"ref": "emptySet"}},
+      {"isEmpty": {"ref": "emptyArray"}},
+      {"not": {"isDefined":  {"ref": "@exception"}}}
+    ]
+  }
+}
+
+

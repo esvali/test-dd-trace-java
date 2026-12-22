@@ -1,0 +1,18 @@
+plugins {
+  id 'dd-trace-java.version-file'
+  id 'dd-trace-java.module.testing-support'
+}
+
+dependencies {
+  api project(':dd-java-agent:appsec')
+  api project(':dd-java-agent:instrumentation-testing')
+
+  compileOnly(libs.junit.jupiter)
+
+  compileOnly(libs.bundles.groovy)
+  compileOnly(libs.bundles.spock)
+}
+
+configurations.named('api') {
+  exclude group: 'org.eclipse.jetty', module: 'jetty-server'
+}

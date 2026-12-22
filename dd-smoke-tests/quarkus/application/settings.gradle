@@ -1,0 +1,9 @@
+// The inner `plugins { id 'io.quarkus' ... }` block resolves the Quarkus version from a
+// `quarkusPluginVersion` Gradle property forwarded by the outer build.
+pluginManagement {
+  plugins {
+    id 'io.quarkus' version "${quarkusPluginVersion}"
+  }
+}
+
+rootProject.name='quarkus-smoketest'

@@ -1,0 +1,55 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+
+plugins {
+  id 'com.gradleup.shadow'
+  id 'dd-trace-java.module.smoke-test'
+}
+
+description = 'Debugger Integration Tests.'
+
+dependencies {
+  implementation project(':dd-trace-api')
+  implementation group: 'org.springframework.boot', name: 'spring-boot-starter-web', version: '2.4.5'
+  implementation libs.okhttp3.mockwebserver
+
+  testImplementation project(':dd-smoke-tests:smoke-test-common')
+  testImplementation project(':dd-java-agent:agent-debugger')
+  testImplementation project(':dd-java-agent:agent-debugger:debugger-el')
+  testImplementation project(':dd-java-agent:agent-debugger:debugger-bootstrap')
+  // helper classes shared via java-test-fixtures (LogProbeTestHelper, MoshiSnapshotTestHelper)
+  testImplementation testFixtures(project(':dd-java-agent:agent-debugger'))
+  testImplementation libs.bundles.junit5
+  testImplementation libs.bundles.mockito
+}
+
+// TODO latest-jdk-app fails too often with a jgit failure, so disable until fixed
+//tasks.register('buildLatestJdkApp', GradleBuild) {
+//  buildFile = 'latest-jdk-app/latest-jdk-app.gradle'
+//  tasks = ['shadowJar']
+//}
+//
+//def latestJdk = '17'
+
+tasks.withType(Test).configureEach {
+  def shadowJarTask = tasks.named('shadowJar', ShadowJar)
+  dependsOn shadowJarTask
+
+  // TODO latest-jdk-app fails too often with a jgit failure, so disable until fixed
+  //  def isLatestJdk = project.findProperty("testJvm") == latestJdk
+  //  def latestJavaHome = providers.environmentVariable("JAVA_${latestJdk}_HOME").orNull
+  //  if (isLatestJdk && latestJavaHome) {
+  //    dependsOn buildLatestJdkApp
+  //  }
+  //  doFirst {
+  //    if (isLatestJdk) {
+  //      jvmArgs "-Ddatadog.smoketest.shadowJar.external.path=${project(':dd-smoke-tests:debugger-integration-tests:latest-jdk-app').tasks.shadowJar.archiveFile.get()}"
+  //    }
+  //  }
+
+  jvmArgumentProviders.add(new CommandLineArgumentProvider() {
+      @Override
+      Iterable<String> asArguments() {
+        return shadowJarTask.map { ["-Ddatadog.smoketest.shadowJar.path=${it.archiveFile.get()}"] }.get()
+      }
+    })
+}

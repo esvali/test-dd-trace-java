@@ -1,0 +1,24 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.instrumentation.netty-concurrent-tests'
+}
+
+muzzle {
+  pass {
+    group = "biz.paluch.redis"
+    module = "lettuce"
+    versions = "[4.0.Final,)"
+    assertInverse = true
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  compileOnly group: 'biz.paluch.redis', name: 'lettuce', version: '4.0.Final'
+
+  testImplementation group: 'com.github.codemonstur', name: 'embedded-redis', version: '1.4.3'
+  testImplementation group: 'biz.paluch.redis', name: 'lettuce', version: '4.0.Final'
+
+  latestDepTestImplementation group: 'biz.paluch.redis', name: 'lettuce', version: '4.+'
+}

@@ -1,0 +1,22 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.call-site-instrumentation'
+}
+
+muzzle {
+  pass {
+    coreJdk()
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+tasks.withType(Test).configureEach {
+  jvmArgs += ['-Ddd.iast.enabled=true']
+}
+
+dependencies {
+  testImplementation project(':dd-java-agent:agent-iast')
+  testRuntimeOnly project(':dd-java-agent:instrumentation:datadog:asm:iast-instrumenter')
+  testImplementation group: 'org.bouncycastle', name: 'bcprov-jdk15on', version: '1.70'
+}

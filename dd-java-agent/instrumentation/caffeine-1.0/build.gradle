@@ -1,0 +1,7 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+}
+
+dependencies {
+  compileOnly group: 'com.github.ben-manes.caffeine', name: 'caffeine', version: '1.0.0'
+}

@@ -1,0 +1,58 @@
+import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
+plugins {
+  // Git tests generate and read pack files using the image's Git executable.
+  id 'dd-trace-java.ci-builder-inputs'
+  id 'com.gradleup.shadow'
+  id 'org.jetbrains.kotlin.jvm'
+  id 'dd-trace-java.version-file'
+  id 'dd-trace-java.module.product-subsystem'
+  id 'dd-trace-java.conventions.testing.scala'
+  id 'dd-trace-java.conventions.testing.kotlin'
+}
+
+minimumBranchCoverage = 0.0
+minimumInstructionCoverage = 0.0
+
+dependencies {
+  api libs.slf4j
+
+  implementation libs.bundles.asm
+  implementation libs.instrument.java
+  implementation group: 'org.jacoco', name: 'org.jacoco.core', version: '0.8.16'
+  implementation group: 'org.jacoco', name: 'org.jacoco.report', version: '0.8.16'
+
+  implementation project(':communication')
+  implementation project(':components:json')
+  implementation project(':internal-api')
+  implementation project(':internal-api:internal-api-9')
+
+  testImplementation project(':dd-java-agent:testing')
+  testImplementation("com.google.jimfs:jimfs:1.1") // an in-memory file system for testing code that works with files
+
+  testImplementation libs.scala
+  testImplementation libs.kotlin
+
+  testImplementation group: 'org.skyscreamer', name: 'jsonassert', version: '1.5.1'
+  testImplementation group: 'org.freemarker', name: 'freemarker', version: '2.3.31'
+  testImplementation group: 'org.msgpack', name: 'jackson-dataformat-msgpack', version: '0.9.6'
+  testImplementation libs.bundles.mockito
+}
+
+tasks.named("shadowJar", ShadowJar) {
+  dependencies deps.excludeShared
+}
+
+tasks.named("jar", Jar) {
+  archiveClassifier = 'unbundled'
+}
+
+kotlin {
+  compilerOptions {
+    jvmTarget = JvmTarget.JVM_1_8
+    apiVersion = KotlinVersion.KOTLIN_1_6
+    languageVersion = KotlinVersion.KOTLIN_1_6
+  }
+}

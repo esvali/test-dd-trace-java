@@ -1,0 +1,53 @@
+plugins {
+  id 'dd-trace-java.module.instrumentation'
+  id 'dd-trace-java.instrumentation.netty-concurrent-tests'
+  id 'dd-trace-java.testcontainers'
+}
+
+muzzle {
+  pass {
+    group = "org.redisson"
+    module = "redisson"
+    versions = "[3.10.3,)"
+    skipVersions += "0.9.0"
+    assertInverse = true
+  }
+}
+
+addTestSuiteForDir('latestDepTest', 'test')
+
+dependencies {
+  compileOnly group: 'org.redisson', name: 'redisson', version: '3.10.3', {
+    exclude group: 'org.slf4j', module: 'slf4j-api'
+  }
+  testContainerImage(image('redis:6.2.6', 'test.redis.image'))
+
+  testImplementation group: 'com.redis.testcontainers', name: 'testcontainers-redis', version: '1.6.2'
+  testImplementation libs.testcontainers
+  testImplementation group: 'org.redisson', name: 'redisson', version: '3.10.3', {
+    exclude group: 'org.slf4j', module: 'slf4j-api'
+  }
+  latestDepTestImplementation group: 'org.redisson', name: 'redisson', version: '3.+', {
+    exclude group: 'org.slf4j', module: 'slf4j-api'
+  }
+  testImplementation(project(':dd-java-agent:instrumentation:redisson:redisson-2.0.0'))
+  testImplementation(project(':dd-java-agent:instrumentation:redisson:redisson-2.3.0'))
+}
+
+tasks.withType(Test).configureEach {
+  conditionalJvmArgs(
+    it,
+    JavaVersion.VERSION_16,
+    [
+      '--add-opens',
+      'java.base/java.math=ALL-UNNAMED',
+      '--add-opens',
+      'java.base/java.util.concurrent=ALL-UNNAMED',
+      '--add-opens',
+      'java.base/java.net=ALL-UNNAMED',
+      '--add-opens',
+      'java.base/java.text=ALL-UNNAMED'
+    ]
+    )
+  usesService(testcontainersLimit)
+}
